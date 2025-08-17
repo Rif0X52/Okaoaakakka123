@@ -5,6 +5,7 @@ This is a full-stack web application that combines a React frontend with an Expr
 # User Preferences
 
 Preferred communication style: Simple, everyday language.
+Bot language preferences: Russian language interface with Russian and English nickname support.
 
 # System Architecture
 
@@ -29,12 +30,16 @@ Preferred communication style: Simple, everyday language.
 - **Migration System**: Drizzle Kit for database migrations and schema synchronization
 - **Tables**: 
   - `users` table for web application users with authentication
-  - `bot_users` table for Telegram bot user management with registration workflow
+  - `bot_users` table for Telegram bot user management with extended registration workflow including password creation and confirmation
 
 ## Bot Integration
 - **Platform**: Telegram Bot API using node-telegram-bot-api
-- **User Management**: Separate user system for bot users with registration flow
-- **Command Handling**: Structured bot command system with state management
+- **User Management**: Separate user system for bot users with multi-step registration flow
+- **Registration Process**: 
+  - Nickname validation with Russian/English character support
+  - Password creation with confirmation via inline keyboard buttons
+  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm)
+- **Command Handling**: Structured bot command system with callback query support
 - **Data Synchronization**: Shared schema types between web app and bot users
 
 ## Development Workflow

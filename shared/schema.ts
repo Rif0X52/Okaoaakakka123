@@ -13,11 +13,12 @@ export const botUsers = pgTable("bot_users", {
   id: varchar("id").primaryKey(),
   telegramId: text("telegram_id").notNull().unique(),
   nickname: text("nickname").notNull().unique(),
+  password: text("password"),
   firstName: text("first_name"),
   lastName: text("last_name"),
   username: text("username"),
   isRegistered: boolean("is_registered").default(false),
-  registrationStep: text("registration_step").default("none"), // none, awaiting_nickname
+  registrationStep: text("registration_step").default("none"), // none, awaiting_nickname, awaiting_password, awaiting_password_confirm
 });
 
 export const insertUserSchema = createInsertSchema(users).pick({

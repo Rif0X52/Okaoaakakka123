@@ -64,6 +64,7 @@ export class MemStorage implements IStorage {
       firstName: insertBotUser.firstName ?? null,
       lastName: insertBotUser.lastName ?? null,
       username: insertBotUser.username ?? null,
+      password: insertBotUser.password ?? null,
       isRegistered: insertBotUser.isRegistered ?? false,
       registrationStep: insertBotUser.registrationStep ?? "none"
     };

@@ -138,6 +138,12 @@ export default function Home() {
                           </span>
                         </div>
                       )}
+                      <div className="text-sm">
+                        <span className="text-gray-500 dark:text-gray-400">Пароль:</span>
+                        <span className="ml-2" data-testid={`user-password-status-${user.id}`}>
+                          {user.password ? '✅ Установлен' : '❌ Не установлен'}
+                        </span>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -166,6 +172,10 @@ export default function Home() {
                     <CardDescription data-testid={`pending-user-step-${user.id}`}>
                       {user.registrationStep === 'awaiting_nickname' 
                         ? 'Ожидает ввода никнейма' 
+                        : user.registrationStep === 'awaiting_password'
+                        ? 'Ожидает создания пароля'
+                        : user.registrationStep === 'awaiting_password_confirm'
+                        ? 'Ожидает подтверждения пароля'
                         : 'Начальный этап'}
                     </CardDescription>
                   </CardHeader>

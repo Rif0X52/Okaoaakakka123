@@ -1,6 +1,7 @@
 import TelegramBot from 'node-telegram-bot-api';
 import { storage } from './storage';
 import { log } from './vite';
+import type { BotUser } from '@shared/schema';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 
@@ -70,6 +71,10 @@ export function setupBot() {
 
       if (user.registrationStep === 'awaiting_nickname') {
         await handleNicknameInput(chatId, user, text);
+      } else if (user.registrationStep === 'awaiting_password') {
+        await handlePasswordInput(chatId, user, text);
+      } else if (user.registrationStep === 'awaiting_password_confirm') {
+        await handlePasswordConfirmation(chatId, user, text);
       }
     } catch (error) {
       log(`Error handling message: ${error}`);
@@ -98,6 +103,12 @@ export function setupBot() {
         case 'back_to_menu':
           await showMainMenu(chatId, user.nickname);
           break;
+        case 'confirm_password':
+          await confirmPassword(chatId, user);
+          break;
+        case 'reject_password':
+          await rejectPassword(chatId, user);
+          break;
         default:
           break;
       }
@@ -120,7 +131,7 @@ async function startRegistration(chatId: number, firstName: string) {
   await bot.sendMessage(chatId, welcomeText);
 }
 
-async function handleNicknameInput(chatId: number, user: any, nickname: string) {
+async function handleNicknameInput(chatId: number, user: BotUser, nickname: string) {
   // Validate nickname
   if (nickname.length < 3) {
     await bot.sendMessage(chatId, 'Никнейм должен содержать минимум 3 символа. Попробуйте еще раз:');
@@ -132,8 +143,9 @@ async function handleNicknameInput(chatId: number, user: any, nickname: string) 
     return;
   }
 
-  if (!/^[a-zA-Z0-9_]+$/.test(nickname)) {
-    await bot.sendMessage(chatId, 'Никнейм может содержать только латинские буквы, цифры и знак подчеркивания. Попробуйте еще раз:');
+  // Updated regex to support Russian and English letters, numbers, and underscore
+  if (!/^[a-zA-Zа-яА-Я0-9_]+$/.test(nickname)) {
+    await bot.sendMessage(chatId, 'Никнейм может содержать только русские, латинские буквы, цифры и знак подчеркивания. Попробуйте еще раз:');
     return;
   }
 
@@ -144,19 +156,84 @@ async function handleNicknameInput(chatId: number, user: any, nickname: string) 
     return;
   }
 
-  // Update user with nickname and complete registration
+  // Update user with nickname and move to password step
   await storage.updateBotUser(user.id, {
     nickname,
+    registrationStep: 'awaiting_password'
+  });
+
+  await bot.sendMessage(chatId, `✅ Никнейм "${nickname}" принят!
+
+Теперь создайте пароль для вашего аккаунта.
+Пароль должен содержать минимум 6 символов:`);
+}
+
+async function handlePasswordInput(chatId: number, user: BotUser, password: string) {
+  // Validate password
+  if (password.length < 6) {
+    await bot.sendMessage(chatId, 'Пароль должен содержать минимум 6 символов. Попробуйте еще раз:');
+    return;
+  }
+
+  if (password.length > 50) {
+    await bot.sendMessage(chatId, 'Пароль не должен превышать 50 символов. Попробуйте еще раз:');
+    return;
+  }
+
+  // Store temporary password and ask for confirmation
+  await storage.updateBotUser(user.id, {
+    password: password, // Store temporarily
+    registrationStep: 'awaiting_password_confirm'
+  });
+
+  const confirmText = `Вы выбрали пароль: "${password}"
+
+Подтвердите, что это именно тот пароль, который вы хотите использовать:`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [
+        { text: '✅ Да, подтверждаю', callback_data: 'confirm_password' },
+        { text: '❌ Нет, изменить', callback_data: 'reject_password' }
+      ]
+    ]
+  };
+
+  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+}
+
+async function handlePasswordConfirmation(chatId: number, user: BotUser, text: string) {
+  // If user sends text while in confirmation state, ignore it
+  await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопки выше для подтверждения пароля.');
+}
+
+async function confirmPassword(chatId: number, user: BotUser) {
+  // Complete registration
+  await storage.updateBotUser(user.id, {
     isRegistered: true,
     registrationStep: 'none'
   });
 
-  await bot.sendMessage(chatId, `✅ Регистрация завершена успешно!
+  await bot.sendMessage(chatId, `🎉 Регистрация завершена успешно!
 
-Ваш никнейм: ${nickname}`);
+✅ Никнейм: ${user.nickname}
+✅ Пароль: создан
+
+Добро пожаловать в систему!`);
 
   // Show main menu
-  setTimeout(() => showMainMenu(chatId, nickname), 1000);
+  setTimeout(() => showMainMenu(chatId, user.nickname), 1500);
+}
+
+async function rejectPassword(chatId: number, user: BotUser) {
+  // Go back to password input
+  await storage.updateBotUser(user.id, {
+    password: null,
+    registrationStep: 'awaiting_password'
+  });
+
+  await bot.sendMessage(chatId, `Хорошо, создайте новый пароль.
+Пароль должен содержать минимум 6 символов:`);
 }
 
 async function showMainMenu(chatId: number, nickname: string) {
@@ -175,7 +252,7 @@ async function showMainMenu(chatId: number, nickname: string) {
   await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
 }
 
-async function showProfile(chatId: number, user: any) {
+async function showProfile(chatId: number, user: BotUser) {
   const profileText = `👤 Ваш профиль
 
 📱 Telegram ID: ${user.telegramId}
