@@ -90,6 +90,13 @@ export function setupBot() {
 
       // Handle hamsters transfer in group chats
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
+        // Check for balance request (just "х")
+        if (text.toLowerCase() === 'х') {
+          await handleBalanceCheck(msg);
+          return;
+        }
+        
+        // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
           return;
@@ -1785,6 +1792,41 @@ ${task.type === 'channel' ? 'Канал' : 'Чат'}: ${task.title}
     log(`Admin notification sent for penalty: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin penalty notification: ${error}`);
+  }
+}
+
+// Balance check function
+async function handleBalanceCheck(msg: any) {
+  try {
+    const userId = msg.from?.id.toString();
+    const chatId = msg.chat.id;
+
+    if (!userId) {
+      return;
+    }
+
+    // Get user from storage
+    const user = await storage.getBotUserByTelegramId(userId);
+
+    if (!user || !user.isRegistered) {
+      await bot.sendMessage(chatId, 'Вы не зарегистрированы в боте. Напишите боту в личные сообщения для регистрации.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const balance = parseInt(user.hamsters || '0');
+    
+    await bot.sendMessage(chatId, `${user.nickname}, ваш баланс: ${balance} хамяфков`, {
+      reply_to_message_id: msg.message_id
+    });
+
+    log(`Balance check for user ${user.nickname}: ${balance} hamsters`);
+  } catch (error: any) {
+    log(`Error handling balance check: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при проверке баланса.', {
+      reply_to_message_id: msg.message_id
+    });
   }
 }
 
