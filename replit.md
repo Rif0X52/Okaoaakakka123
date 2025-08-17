@@ -6,6 +6,7 @@ This is a full-stack web application that combines a React frontend with an Expr
 
 Preferred communication style: Simple, everyday language.
 Bot language preferences: Russian language interface with Russian and English nickname support.
+Removed emojis/stickers from bot interface per user request.
 
 # System Architecture
 

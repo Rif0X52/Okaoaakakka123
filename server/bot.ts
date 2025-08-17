@@ -57,7 +57,7 @@ export function setupBot() {
 
         // If user was referred, notify about bonus (will be given after registration)
         if (referredBy) {
-          await bot.sendMessage(chatId, '🎉 Добро пожаловать! Вы были приглашены другом. После регистрации вы и ваш друг получите бонусы! 🐹');
+          await bot.sendMessage(chatId, 'Добро пожаловать! Вы были приглашены другом. После регистрации вы и ваш друг получите бонусы!');
         }
       }
 
@@ -432,11 +432,11 @@ async function showMainMenu(chatId: number, nickname: string) {
 async function showProfile(chatId: number, user: BotUser) {
   const hamsters = user.hamsters || '0';
 
-  const profileText = `Профиль 🐹
+  const profileText = `Профиль
 
 ID: ${user.telegramId}
 Текущий никнейм: ${user.nickname}
-Хамяфки: ${hamsters} 🐹`;
+Хамяфки: ${hamsters}`;
 
   const keyboard = {
     inline_keyboard: [
@@ -460,7 +460,7 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
-    [{ text: 'Реф ссылка 🔗', callback_data: 'referral_link' }]
+    [{ text: 'Реф ссылка', callback_data: 'referral_link' }]
   ];
 
   // Add create account button if user has less than 3 accounts
@@ -622,7 +622,7 @@ bot.on('contact', async (msg) => {
         // Get referrer info for notification
         const referrer = await storage.getBotUser(user.referredBy);
         if (referrer) {
-          await bot.sendMessage(referrer.telegramId, `🎉 Ваш друг ${user.nickname} зарегистрировался! Вы получили 15000 хамяфков! 🐹`);
+          await bot.sendMessage(referrer.telegramId, `Ваш друг ${user.nickname} зарегистрировался! Вы получили 15000 хамяфков!`);
 
           // Notify admin about referral bonus
           await notifyAdminReferralBonus(referrer, user);
@@ -640,12 +640,12 @@ bot.on('contact', async (msg) => {
 Никнейм: ${user.nickname}
 Пароль: создан
 Контакт: ${contact.phone_number}
-Хамяфки: 0 🐹
+Хамяфки: 0
 
 Добро пожаловать в систему!`;
 
       if (user.referredBy) {
-        registrationText += `\n\n🎉 Спасибо за использование реферальной ссылки!`;
+        registrationText += `\n\nСпасибо за использование реферальной ссылки!`;
       }
 
       await bot.sendMessage(chatId, registrationText, {
@@ -858,9 +858,9 @@ async function showReferralLink(chatId: number, user: BotUser) {
     const botUsername = (await bot.getMe()).username;
     const referralLink = `https://t.me/${botUsername}?start=${referralCode}`;
 
-    const referralText = `🔗 Ваша реферальная ссылка
+    const referralText = `Ваша реферальная ссылка
 
-Приглашайте друзей и получайте 15000 хамяфков за каждого зарегистрированного пользователя! 🐹
+Приглашайте друзей и получайте 15000 хамяфков за каждого зарегистрированного пользователя!
 
 Ваша ссылка:
 ${referralLink}`;
@@ -920,14 +920,14 @@ async function saveContactToFile(user: BotUser, contact: any) {
 
 async function notifyAdmin(user: BotUser, contact: any) {
   try {
-    const adminMessage = `🆕 Новая регистрация в боте!
+    const adminMessage = `Новая регистрация в боте!
 
-👤 Никнейм: ${user.nickname}
-📱 Telegram ID: ${user.telegramId}
-📞 Номер телефона: ${contact.phone_number}
-👤 Имя: ${contact.first_name} ${contact.last_name || ''}
-📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
-🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+Никнейм: ${user.nickname}
+Telegram ID: ${user.telegramId}
+Номер телефона: ${contact.phone_number}
+Имя: ${contact.first_name} ${contact.last_name || ''}
+Username: ${user.username ? '@' + user.username : 'Не указан'}
+Дата: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin notification sent for new user: ${user.nickname}`);
@@ -938,14 +938,14 @@ async function notifyAdmin(user: BotUser, contact: any) {
 
 async function notifyAdminAccountDeletion(user: BotUser) {
   try {
-    const adminMessage = `🗑️ Удаление аккаунта!
+    const adminMessage = `Удаление аккаунта!
 
-👤 Никнейм: ${user.nickname}
-📱 Telegram ID: ${user.telegramId}
-📞 Номер телефона: ${user.phoneNumber || 'Не указан'}
-👤 Имя: ${user.firstName} ${user.lastName || ''}
-📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
-🕐 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
+Никнейм: ${user.nickname}
+Telegram ID: ${user.telegramId}
+Номер телефона: ${user.phoneNumber || 'Не указан'}
+Имя: ${user.firstName} ${user.lastName || ''}
+Username: ${user.username ? '@' + user.username : 'Не указан'}
+Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin notification sent for account deletion: ${user.nickname}`);
@@ -956,14 +956,14 @@ async function notifyAdminAccountDeletion(user: BotUser) {
 
 async function notifyAdminNicknameChange(user: BotUser, newNickname: string) {
   try {
-    const adminMessage = `✏️ Изменение никнейма!
+    const adminMessage = `Изменение никнейма!
 
-📱 Telegram ID: ${user.telegramId}
-👤 Старый никнейм: ${user.nickname}
-👤 Новый никнейм: ${newNickname}
-👤 Имя: ${user.firstName} ${user.lastName || ''}
-📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
-🕐 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
+Telegram ID: ${user.telegramId}
+Старый никнейм: ${user.nickname}
+Новый никнейм: ${newNickname}
+Имя: ${user.firstName} ${user.lastName || ''}
+Username: ${user.username ? '@' + user.username : 'Не указан'}
+Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin notification sent for nickname change: ${user.nickname} -> ${newNickname}`);
@@ -974,15 +974,15 @@ async function notifyAdminNicknameChange(user: BotUser, newNickname: string) {
 
 async function notifyAdminContactChange(user: BotUser, contact: any) {
   try {
-    const adminMessage = `📞 Изменение контакта!
+    const adminMessage = `Изменение контакта!
 
-👤 Никнейм: ${user.nickname}
-📱 Telegram ID: ${user.telegramId}
-📞 Старый номер: ${user.phoneNumber || 'Не указан'}
-📞 Новый номер: ${contact.phone_number}
-👤 Имя в контакте: ${contact.first_name} ${contact.last_name || ''}
-📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
-🕐 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
+Никнейм: ${user.nickname}
+Telegram ID: ${user.telegramId}
+Старый номер: ${user.phoneNumber || 'Не указан'}
+Новый номер: ${contact.phone_number}
+Имя в контакте: ${contact.first_name} ${contact.last_name || ''}
+Username: ${user.username ? '@' + user.username : 'Не указан'}
+Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin notification sent for contact change: ${user.nickname}`);
@@ -993,12 +993,12 @@ async function notifyAdminContactChange(user: BotUser, contact: any) {
 
 async function notifyAdminError(operation: string, errorMessage: string, telegramId: string = 'Неизвестен') {
   try {
-    const adminMessage = `⚠️ Ошибка в боте!
+    const adminMessage = `Ошибка в боте!
 
-🔧 Операция: ${operation}
-📱 Telegram ID: ${telegramId}
-❌ Ошибка: ${errorMessage}
-🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+Операция: ${operation}
+Telegram ID: ${telegramId}
+Ошибка: ${errorMessage}
+Дата: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin error notification sent: ${operation}`);
@@ -1009,12 +1009,12 @@ async function notifyAdminError(operation: string, errorMessage: string, telegra
 
 async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
   try {
-    const adminMessage = `🎁 Реферальный бонус выдан!
+    const adminMessage = `Реферальный бонус выдан!
 
-👤 Пригласивший: ${referrer.nickname} (${referrer.telegramId})
-👤 Новый пользователь: ${newUser.nickname} (${newUser.telegramId})
-💰 Бонус: 15000 хамяфков
-🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+Пригласивший: ${referrer.nickname} (${referrer.telegramId})
+Новый пользователь: ${newUser.nickname} (${newUser.telegramId})
+Бонус: 15000 хамяфков
+Дата: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin referral bonus notification sent: ${referrer.nickname} -> ${newUser.nickname}`);
@@ -1029,14 +1029,14 @@ async function showEarnMenu(chatId: number, user: BotUser) {
     const activeTasks = await storage.getActiveAdTasks();
     
     if (activeTasks.length === 0) {
-      await bot.sendMessage(chatId, `💰 Заработок
+      await bot.sendMessage(chatId, `Заработок
 
 Пока нет доступных заданий для заработка.
 Заходите позже!`);
       return;
     }
 
-    let earnText = `💰 Заработок
+    let earnText = `Заработок
 
 Доступные задания для подписки:
 
@@ -1045,9 +1045,9 @@ async function showEarnMenu(chatId: number, user: BotUser) {
     const buttons = [];
     for (const task of activeTasks.slice(0, 10)) { // Show max 10 tasks
       const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot);
-      earnText += `📺 ${task.title}\n`;
-      earnText += `💰 Награда: 600 хамяфков\n`;
-      earnText += `👥 Осталось мест: ${remainingSubscribers}\n\n`;
+      earnText += `${task.title}\n`;
+      earnText += `Награда: 600 хамяфков\n`;
+      earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
       
       buttons.push([{ text: `Подписаться на ${task.title}`, callback_data: `subscribe_${task.id}` }]);
     }
@@ -1103,23 +1103,23 @@ async function subscribeToTask(chatId: number, user: BotUser, taskId: string) {
 async function showSubscriptionInstructions(chatId: number, user: BotUser, task: AdTask) {
   const typeText = task.type === 'channel' ? 'канал' : 'чат';
   
-  const instructionText = `📺 Подписка на ${typeText}
+  const instructionText = `Подписка на ${typeText}
 
 Название: ${task.title}
 Ссылка: ${task.link}
-Награда: 600 хамяфков 🐹
+Награда: 600 хамяфков
 
-📋 Инструкция:
+Инструкция:
 1. Перейдите по ссылке выше
 2. Подпишитесь на ${typeText}
 3. Вернитесь сюда и нажмите "Проверить подписку"
 
-⚠️ Важно: Не отписывайтесь сразу после получения награды!`;
+Важно: Не отписывайтесь сразу после получения награды!`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '✅ Проверить подписку', callback_data: `check_${task.id}` }],
-      [{ text: '← Назад к заработку', callback_data: 'back_to_earn' }]
+      [{ text: 'Проверить подписку', callback_data: `check_${task.id}` }],
+      [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
     ]
   };
 
@@ -1129,7 +1129,7 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
 async function showSubscriptionCheck(chatId: number, user: BotUser, task: AdTask) {
   const typeText = task.type === 'channel' ? 'канал' : 'чат';
   
-  const checkText = `🔍 Проверка подписки
+  const checkText = `Проверка подписки
 
 ${typeText}: ${task.title}
 Ссылка: ${task.link}
@@ -1138,8 +1138,8 @@ ${typeText}: ${task.title}
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '✅ Проверить подписку', callback_data: `check_${task.id}` }],
-      [{ text: '← Назад к заработку', callback_data: 'back_to_earn' }]
+      [{ text: 'Проверить подписку', callback_data: `check_${task.id}` }],
+      [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
     ]
   };
 
@@ -1200,17 +1200,17 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       const taskCreator = await storage.getBotUser(task.creatorId);
       if (taskCreator) {
         await bot.sendMessage(taskCreator.telegramId, 
-          `📈 Новый подписчик на ваш ${task.type === 'channel' ? 'канал' : 'чат'}!\n\n` +
-          `📺 ${task.title}\n` +
-          `👤 Подписчиков: ${newSubscribersGot}/${task.subscribersNeeded}\n` +
-          `💰 Остаток бюджета: ${newRemainingAmount} хамяфков`
+          `Новый подписчик на ваш ${task.type === 'channel' ? 'канал' : 'чат'}!\n\n` +
+          `${task.title}\n` +
+          `Подписчиков: ${newSubscribersGot}/${task.subscribersNeeded}\n` +
+          `Остаток бюджета: ${newRemainingAmount} хамяфков`
         );
       }
 
       await bot.sendMessage(chatId, 
-        `🎉 Поздравляем!\n\n` +
-        `✅ Подписка подтверждена\n` +
-        `💰 Вы получили 600 хамяфков!\n\n` +
+        `Поздравляем!\n\n` +
+        `Подписка подтверждена\n` +
+        `Вы получили 600 хамяфков!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1218,7 +1218,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       setTimeout(() => showEarnMenu(chatId, user), 2000);
     } else {
       await bot.sendMessage(chatId, 
-        `❌ Подписка не найдена\n\n` +
+        `Подписка не найдена\n\n` +
         `Пожалуйста, убедитесь что вы:\n` +
         `1. Перешли по ссылке\n` +
         `2. Подписались на ${task.type === 'channel' ? 'канал' : 'чат'}\n` +
@@ -1234,18 +1234,18 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
 
 // Advertise menu functions
 async function showAdvertiseMenu(chatId: number, user: BotUser) {
-  const menuText = `📢 Реклама
+  const menuText = `Реклама
 
 Выберите тип для рекламы:
 
-💰 Стоимость: 1 подписчик = 600 хамяфек
-📊 Минимум: 600 хамяфек (1 подписчик)
-📊 Максимум: 2000 хамяфек (3 подписчика)`;
+Стоимость: 1 подписчик = 600 хамяфек
+Минимум: 600 хамяфек (1 подписчик)
+Максимум: 2000 хамяфек (3 подписчика)`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '📺 Рекламировать канал', callback_data: 'advertise_channel' }],
-      [{ text: '💬 Рекламировать чат', callback_data: 'advertise_chat' }]
+      [{ text: 'Рекламировать канал', callback_data: 'advertise_channel' }],
+      [{ text: 'Рекламировать чат', callback_data: 'advertise_chat' }]
     ]
   };
 
@@ -1257,7 +1257,7 @@ async function startChannelAd(chatId: number, user: BotUser) {
     registrationStep: 'creating_ad_channel'
   });
 
-  const channelText = `📺 Реклама канала
+  const channelText = `Реклама канала
 
 Отправьте ссылку на ваш канал в формате:
 • @channel_name
@@ -1273,7 +1273,7 @@ async function startChatAd(chatId: number, user: BotUser) {
     registrationStep: 'creating_ad_chat'
   });
 
-  const chatText = `💬 Реклама чата
+  const chatText = `Реклама чата
 
 Отправьте ссылку на ваш чат в формате:
 • @chat_name  
@@ -1297,8 +1297,8 @@ async function handleChannelAdInput(chatId: number, user: BotUser, link: string)
   });
 
   await bot.sendMessage(chatId, 
-    `📺 Канал: ${link}\n\n` +
-    `💰 Введите сумму для рекламы:\n\n` +
+    `Канал: ${link}\n\n` +
+    `Введите сумму для рекламы:\n\n` +
     `• Минимум: 600 хамяфек (1 подписчик)\n` +
     `• Максимум: 2000 хамяфек (3 подписчика)\n\n` +
     `Ваш баланс: ${user.hamsters} хамяфек`
@@ -1318,8 +1318,8 @@ async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
   });
 
   await bot.sendMessage(chatId, 
-    `💬 Чат: ${link}\n\n` +
-    `💰 Введите сумму для рекламы:\n\n` +
+    `Чат: ${link}\n\n` +
+    `Введите сумму для рекламы:\n\n` +
     `• Минимум: 600 хамяфек (1 подписчик)\n` +
     `• Максимум: 2000 хамяфек (3 подписчика)\n\n` +
     `Ваш баланс: ${user.hamsters} хамяфек`
@@ -1364,20 +1364,20 @@ async function handleAdAmountInput(chatId: number, user: BotUser, amountText: st
 
     const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
     
-    const confirmText = `📋 Подтверждение рекламы
+    const confirmText = `Подтверждение рекламы
 
-${adInfo.type === 'channel' ? '📺' : '💬'} ${typeText}: ${adInfo.link}
-💰 Сумма: ${amount} хамяфек
-👥 Подписчиков: ${subscribers}
-💳 Цена за подписчика: 600 хамяфек
+${typeText}: ${adInfo.link}
+Сумма: ${amount} хамяфек
+Подписчиков: ${subscribers}
+Цена за подписчика: 600 хамяфек
 
 Подтвердить создание рекламы?`;
 
     const keyboard = {
       inline_keyboard: [
         [
-          { text: '✅ Подтвердить', callback_data: 'confirm_ad' },
-          { text: '❌ Отменить', callback_data: 'cancel_ad' }
+          { text: 'Подтвердить', callback_data: 'confirm_ad' },
+          { text: 'Отменить', callback_data: 'cancel_ad' }
         ]
       ]
     };
@@ -1429,11 +1429,11 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
     const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
     
     await bot.sendMessage(chatId, 
-      `🎉 Реклама создана успешно!\n\n` +
-      `📺 ${typeText}: ${title}\n` +
-      `💰 Потрачено: ${adInfo.amount} хамяфек\n` +
-      `👥 Цель: ${adInfo.subscribers} подписчиков\n` +
-      `💳 Новый баланс: ${newBalance} хамяфек\n\n` +
+      `Реклама создана успешно!\n\n` +
+      `${typeText}: ${title}\n` +
+      `Потрачено: ${adInfo.amount} хамяфек\n` +
+      `Цель: ${adInfo.subscribers} подписчиков\n` +
+      `Новый баланс: ${newBalance} хамяфек\n\n` +
       `Ваш ${typeText} появится в разделе "Зарабатывать" для других пользователей!`
     );
 
@@ -1469,15 +1469,15 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
   try {
     const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
     
-    const adminMessage = `📢 Создана новая реклама!
+    const adminMessage = `Создана новая реклама!
 
-👤 Пользователь: ${user.nickname} (${user.telegramId})
-📺 Тип: ${typeText}
-🔗 Ссылка: ${adInfo.link}
-📝 Название: ${title}
-💰 Сумма: ${adInfo.amount} хамяфек
-👥 Цель подписчиков: ${adInfo.subscribers}
-🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+Пользователь: ${user.nickname} (${user.telegramId})
+Тип: ${typeText}
+Ссылка: ${adInfo.link}
+Название: ${title}
+Сумма: ${adInfo.amount} хамяфек
+Цель подписчиков: ${adInfo.subscribers}
+Дата: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin notification sent for new ad: ${title} by ${user.nickname}`);
