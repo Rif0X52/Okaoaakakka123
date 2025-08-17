@@ -130,7 +130,7 @@ export class FileStorage implements IStorage {
       registrationStep: insertBotUser.registrationStep ?? "none",
       hamsters: insertBotUser.hamsters ?? "0", // Initialize hamsters
       referralCode: null, // Initialize referral code
-      referredBy: null, // Initialize referredBy
+      referredBy: insertBotUser.referredBy ?? null, // Properly set referredBy
     };
     botUsers.push(botUser);
     await this.saveBotUsers(botUsers);
