@@ -10,7 +10,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       // This is mainly for debugging - get all bot users
       // In production, you might want to add authentication
-      const users = Array.from((storage as any).botUsers.values());
+      const users = await storage.getBotUsers();
       res.json(users);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch bot users" });

@@ -1,5 +1,7 @@
 import { type User, type InsertUser, type BotUser, type InsertBotUser } from "@shared/schema";
 import { randomUUID } from "crypto";
+import { promises as fs } from "fs";
+import { join } from "path";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -7,6 +9,7 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
   
   // Bot user methods
+  getBotUsers(): Promise<BotUser[]>;
   getBotUser(id: string): Promise<BotUser | undefined>;
   getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined>;
   getBotUserByNickname(nickname: string): Promise<BotUser | undefined>;
@@ -14,49 +17,96 @@ export interface IStorage {
   updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private botUsers: Map<string, BotUser>;
+export class FileStorage implements IStorage {
+  private dataDir: string;
+  private usersFile: string;
+  private botUsersFile: string;
 
   constructor() {
-    this.users = new Map();
-    this.botUsers = new Map();
+    this.dataDir = join(process.cwd(), 'data');
+    this.usersFile = join(this.dataDir, 'users.json');
+    this.botUsersFile = join(this.dataDir, 'bot_users.json');
+    this.ensureDataDirectory();
+  }
+
+  private async ensureDataDirectory(): Promise<void> {
+    try {
+      await fs.mkdir(this.dataDir, { recursive: true });
+    } catch (error) {
+      console.error('Error creating data directory:', error);
+    }
+  }
+
+  private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
+    try {
+      const data = await fs.readFile(filePath, 'utf-8');
+      return JSON.parse(data);
+    } catch (error) {
+      // If file doesn't exist, return default value
+      return defaultValue;
+    }
+  }
+
+  private async writeJsonFile<T>(filePath: string, data: T): Promise<void> {
+    try {
+      await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    } catch (error) {
+      console.error(`Error writing to ${filePath}:`, error);
+    }
+  }
+
+  private async getUsers(): Promise<User[]> {
+    return await this.readJsonFile(this.usersFile, []);
+  }
+
+  private async saveUsers(users: User[]): Promise<void> {
+    await this.writeJsonFile(this.usersFile, users);
+  }
+
+  async getBotUsers(): Promise<BotUser[]> {
+    return await this.readJsonFile(this.botUsersFile, []);
+  }
+
+  private async saveBotUsers(botUsers: BotUser[]): Promise<void> {
+    await this.writeJsonFile(this.botUsersFile, botUsers);
   }
 
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const users = await this.getUsers();
+    return users.find(user => user.id === id);
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const users = await this.getUsers();
+    return users.find(user => user.username === username);
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
+    const users = await this.getUsers();
     const id = randomUUID();
     const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+    users.push(user);
+    await this.saveUsers(users);
     return user;
   }
 
   async getBotUser(id: string): Promise<BotUser | undefined> {
-    return this.botUsers.get(id);
+    const botUsers = await this.getBotUsers();
+    return botUsers.find(user => user.id === id);
   }
 
   async getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined> {
-    return Array.from(this.botUsers.values()).find(
-      (user) => user.telegramId === telegramId,
-    );
+    const botUsers = await this.getBotUsers();
+    return botUsers.find(user => user.telegramId === telegramId);
   }
 
   async getBotUserByNickname(nickname: string): Promise<BotUser | undefined> {
-    return Array.from(this.botUsers.values()).find(
-      (user) => user.nickname === nickname,
-    );
+    const botUsers = await this.getBotUsers();
+    return botUsers.find(user => user.nickname === nickname);
   }
 
   async createBotUser(insertBotUser: InsertBotUser): Promise<BotUser> {
+    const botUsers = await this.getBotUsers();
     const id = randomUUID();
     const botUser: BotUser = { 
       ...insertBotUser, 
@@ -69,20 +119,24 @@ export class MemStorage implements IStorage {
       isRegistered: insertBotUser.isRegistered ?? false,
       registrationStep: insertBotUser.registrationStep ?? "none"
     };
-    this.botUsers.set(id, botUser);
+    botUsers.push(botUser);
+    await this.saveBotUsers(botUsers);
     return botUser;
   }
 
   async updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined> {
-    const existingUser = this.botUsers.get(id);
-    if (!existingUser) {
+    const botUsers = await this.getBotUsers();
+    const userIndex = botUsers.findIndex(user => user.id === id);
+    
+    if (userIndex === -1) {
       return undefined;
     }
     
-    const updatedUser: BotUser = { ...existingUser, ...updates };
-    this.botUsers.set(id, updatedUser);
+    const updatedUser: BotUser = { ...botUsers[userIndex], ...updates };
+    botUsers[userIndex] = updatedUser;
+    await this.saveBotUsers(botUsers);
     return updatedUser;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new FileStorage();
