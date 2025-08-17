@@ -157,14 +157,8 @@ export function setupBot() {
             return;
           }
           
-          // Create a new user for registration
-          const newUser = await storage.createBotUser({
-            telegramId,
-            firstName: user.firstName || '',
-            lastName: user.lastName || '',
-            username: user.username || '',
-            nickname: '',
-            isRegistered: false,
+          // Update current user to awaiting nickname state
+          await storage.updateBotUser(user.id, {
             registrationStep: 'awaiting_nickname'
           });
           
