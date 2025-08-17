@@ -1159,15 +1159,23 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 `;
 
     const buttons = [];
-    for (const task of availableTasks.slice(0, 10)) { // Show max 10 tasks
+    
+    // Filter out tasks that user has already completed
+    const userSubscriptions = await storage.getUserAdSubscriptions(user.id);
+    const completedTaskIds = userSubscriptions
+      .filter(sub => sub.rewardClaimed)
+      .map(sub => sub.taskId);
+    
+    const userAvailableTasks = availableTasks.filter(task => !completedTaskIds.includes(task.id));
+    
+    for (const task of userAvailableTasks.slice(0, 10)) { // Show max 10 tasks
       const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot || '0');
       if (remainingSubscribers <= 0) continue; // Skip completed tasks
       
-      earnText += `${task.title}\n`;
-      earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
-      earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
+      earnText += `Ссылка: ${task.link}\n`;
+      earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n\n`;
       
-      buttons.push([{ text: `Подписаться на ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+      buttons.push([{ text: `Подписаться`, callback_data: `subscribe_${task.id}` }]);
     }
 
     if (buttons.length === 0) {
@@ -1231,7 +1239,6 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
   
   const instructionText = `Подписка на ${typeText}
 
-Название: ${task.title}
 Ссылка: ${task.link}
 Награда: ${task.rewardPerSubscriber} хамяфков
 
@@ -1240,7 +1247,7 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
 2. Подпишитесь на ${typeText}
 3. Вернитесь сюда и нажмите "Проверить подписку"
 
-Важно: Не отписывайтесь сразу после получения награды!`;
+⚠️ ВАЖНО: Не отписывайтесь в течение 7 дней после получения награды! Иначе получите штраф ${task.rewardPerSubscriber} хамяфков!`;
 
   const keyboard = {
     inline_keyboard: [
@@ -1257,7 +1264,6 @@ async function showSubscriptionCheck(chatId: number, user: BotUser, task: AdTask
   
   const checkText = `Проверка подписки
 
-${typeText}: ${task.title}
 Ссылка: ${task.link}
 
 Если вы уже подписались, нажмите "Проверить подписку"`;
@@ -1340,7 +1346,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано ${rewardAmount * 2} хамяфков в качестве штрафа!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано ${rewardAmount} хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1798,7 +1804,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
     taskId,
     rewardAmount,
     checkDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
-    penaltyAmount: rewardAmount * 2, // Double the reward as penalty
+    penaltyAmount: rewardAmount, // Same as reward amount as penalty
     checked: false
   };
 
@@ -2052,7 +2058,7 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
   }
 }
 
-// Start penalty checking (run every hour)
-setInterval(checkPendingPenalties, 60 * 60 * 1000); // Check every hour
+// Start penalty checking (run every minute)
+setInterval(checkPendingPenalties, 60 * 1000); // Check every minute
 
 export { bot };
