@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type BotUser, type InsertBotUser } from "@shared/schema";
+import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
@@ -20,17 +20,35 @@ export interface IStorage {
   addHamsters(userId: string, amount: number): Promise<BotUser | null>;
   getBotUserByReferralCode(code: string): Promise<BotUser | null>;
   generateReferralCode(userId: string): Promise<string | null>;
+
+  // Ad task methods
+  createAdTask(task: InsertAdTask): Promise<AdTask>;
+  getAdTasks(): Promise<AdTask[]>;
+  getActiveAdTasks(): Promise<AdTask[]>;
+  getAdTask(id: string): Promise<AdTask | null>;
+  updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null>;
+  deleteAdTask(id: string): Promise<boolean>;
+
+  // Ad subscription methods
+  createAdSubscription(subscription: InsertAdSubscription): Promise<AdSubscription>;
+  getAdSubscription(userId: string, taskId: string): Promise<AdSubscription | null>;
+  updateAdSubscription(id: string, updates: Partial<AdSubscription>): Promise<AdSubscription | null>;
+  getUserAdSubscriptions(userId: string): Promise<AdSubscription[]>;
 }
 
 export class FileStorage implements IStorage {
   private dataDir: string;
   private usersFile: string;
   private botUsersFile: string;
+  private adTasksFile: string;
+  private adSubscriptionsFile: string;
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
     this.usersFile = join(this.dataDir, 'users.json');
     this.botUsersFile = join(this.dataDir, 'bot_users.json');
+    this.adTasksFile = join(this.dataDir, 'ad_tasks.json');
+    this.adSubscriptionsFile = join(this.dataDir, 'ad_subscriptions.json');
     this.ensureDataDirectory();
   }
 
@@ -74,6 +92,22 @@ export class FileStorage implements IStorage {
 
   private async saveBotUsers(botUsers: BotUser[]): Promise<void> {
     await this.writeJsonFile(this.botUsersFile, botUsers);
+  }
+
+  private async getAdTasks(): Promise<AdTask[]> {
+    return await this.readJsonFile(this.adTasksFile, []);
+  }
+
+  private async saveAdTasks(adTasks: AdTask[]): Promise<void> {
+    await this.writeJsonFile(this.adTasksFile, adTasks);
+  }
+
+  private async getAdSubscriptions(): Promise<AdSubscription[]> {
+    return await this.readJsonFile(this.adSubscriptionsFile, []);
+  }
+
+  private async saveAdSubscriptions(adSubscriptions: AdSubscription[]): Promise<void> {
+    await this.writeJsonFile(this.adSubscriptionsFile, adSubscriptions);
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -199,6 +233,85 @@ export class FileStorage implements IStorage {
 
     const updatedUser = await this.updateBotUser(userId, { referralCode: code });
     return updatedUser ? updatedUser.referralCode : null;
+  }
+
+  async createAdTask(insertAdTask: InsertAdTask): Promise<AdTask> {
+    const adTasks = await this.getAdTasks();
+    const id = randomUUID();
+    const adTask: AdTask = { ...insertAdTask, id };
+    adTasks.push(adTask);
+    await this.saveAdTasks(adTasks);
+    return adTask;
+  }
+
+  async getActiveAdTasks(): Promise<AdTask[]> {
+    const adTasks = await this.getAdTasks();
+    return adTasks.filter(task => task.isActive && parseInt(task.remainingAmount) > 0);
+  }
+
+  async getAdTask(id: string): Promise<AdTask | null> {
+    const adTasks = await this.getAdTasks();
+    return adTasks.find(task => task.id === id) || null;
+  }
+
+  async updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null> {
+    const adTasks = await this.getAdTasks();
+    const taskIndex = adTasks.findIndex(task => task.id === id);
+
+    if (taskIndex === -1) {
+      return null;
+    }
+
+    const updatedTask: AdTask = { ...adTasks[taskIndex], ...updates };
+    adTasks[taskIndex] = updatedTask;
+    await this.saveAdTasks(adTasks);
+    return updatedTask;
+  }
+
+  async deleteAdTask(id: string): Promise<boolean> {
+    const adTasks = await this.getAdTasks();
+    const initialLength = adTasks.length;
+    const filteredTasks = adTasks.filter(task => task.id !== id);
+
+    if (filteredTasks.length === initialLength) {
+      return false;
+    }
+
+    await this.saveAdTasks(filteredTasks);
+    return true;
+  }
+
+  async createAdSubscription(insertAdSubscription: InsertAdSubscription): Promise<AdSubscription> {
+    const adSubscriptions = await this.getAdSubscriptions();
+    const id = randomUUID();
+    const adSubscription: AdSubscription = { ...insertAdSubscription, id };
+    adSubscriptions.push(adSubscription);
+    await this.saveAdSubscriptions(adSubscriptions);
+    return adSubscription;
+  }
+
+  async getAdSubscription(userId: string, taskId: string): Promise<AdSubscription | null> {
+    const adSubscriptions = await this.getAdSubscriptions();
+    return adSubscriptions.find(sub => sub.userId === userId && sub.taskId === taskId) || null;
+  }
+
+  async updateAdSubscription(id: string, updates: Partial<AdSubscription>): Promise<AdSubscription | null> {
+    const adSubscriptions = await this.getAdSubscriptions();
+    const subIndex = adSubscriptions.findIndex(sub => sub.id === id);
+
+    if (subIndex === -1) {
+      return null;
+    }
+
+    const updatedSub: AdSubscription = { ...adSubscriptions[subIndex], ...updates };
+    adSubscriptions[subIndex] = updatedSub;
+    await this.saveAdSubscriptions(adSubscriptions);
+    return updatedSub;
+  }
+
+  async getUserAdSubscriptions(userId: string): Promise<AdSubscription[]> {
+    const adSubscriptions = await this.getAdSubscriptions();
+    return adSubscriptions.filter(sub => sub.userId === userId);
   }
 }
 

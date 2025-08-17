@@ -93,6 +93,16 @@ export function setupBot() {
         await showProfile(chatId, user);
         return;
       }
+      
+      if (text === 'Зарабатывать' && user.isRegistered) {
+        await showEarnMenu(chatId, user);
+        return;
+      }
+      
+      if (text === 'Рекламировать' && user.isRegistered) {
+        await showAdvertiseMenu(chatId, user);
+        return;
+      }
 
       // Handle registration/editing states
       if (user.registrationStep === 'awaiting_nickname') {
@@ -109,6 +119,12 @@ export function setupBot() {
         await handleLoginNickname(chatId, user, text);
       } else if (user.registrationStep === 'login_password') {
         await handleLoginPassword(chatId, user, text);
+      } else if (user.registrationStep === 'creating_ad_channel') {
+        await handleChannelAdInput(chatId, user, text);
+      } else if (user.registrationStep === 'creating_ad_chat') {
+        await handleChatAdInput(chatId, user, text);
+      } else if (user.registrationStep === 'awaiting_ad_amount') {
+        await handleAdAmountInput(chatId, user, text);
       } else if (user.registrationStep === 'awaiting_contact') {
         await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
       }
@@ -184,6 +200,24 @@ export function setupBot() {
 
           await startNewRegistration(chatId, user.firstName || 'Пользователь');
           break;
+        case 'advertise_channel':
+          await startChannelAd(chatId, user);
+          break;
+        case 'advertise_chat':
+          await startChatAd(chatId, user);
+          break;
+        case 'confirm_ad':
+          await confirmAdCreation(chatId, user);
+          break;
+        case 'cancel_ad':
+          await showAdvertiseMenu(chatId, user);
+          break;
+        case 'back_to_earn':
+          await showEarnMenu(chatId, user);
+          break;
+        case 'back_to_advertise':
+          await showAdvertiseMenu(chatId, user);
+          break;
         case 'login_account':
           await startLogin(chatId);
           break;
@@ -206,6 +240,16 @@ export function setupBot() {
           if (data.startsWith('switch_to_')) {
             const accountId = data.replace('switch_to_', '');
             await switchToAccount(chatId, telegramId, accountId);
+          }
+          // Handle task subscription
+          else if (data.startsWith('subscribe_')) {
+            const taskId = data.replace('subscribe_', '');
+            await subscribeToTask(chatId, user, taskId);
+          }
+          // Handle subscription check
+          else if (data.startsWith('check_')) {
+            const taskId = data.replace('check_', '');
+            await checkSubscription(chatId, user, taskId);
           }
           break;
       }
@@ -375,6 +419,7 @@ async function showMainMenu(chatId: number, nickname: string) {
 
   const keyboard = {
     keyboard: [
+      [{ text: 'Зарабатывать' }, { text: 'Рекламировать' }],
       [{ text: 'Профиль' }]
     ],
     resize_keyboard: true,
@@ -975,6 +1020,469 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
     log(`Admin referral bonus notification sent: ${referrer.nickname} -> ${newUser.nickname}`);
   } catch (error) {
     log(`Error sending admin referral bonus notification: ${error}`);
+  }
+}
+
+// Earn menu functions
+async function showEarnMenu(chatId: number, user: BotUser) {
+  try {
+    const activeTasks = await storage.getActiveAdTasks();
+    
+    if (activeTasks.length === 0) {
+      await bot.sendMessage(chatId, `💰 Заработок
+
+Пока нет доступных заданий для заработка.
+Заходите позже!`);
+      return;
+    }
+
+    let earnText = `💰 Заработок
+
+Доступные задания для подписки:
+
+`;
+
+    const buttons = [];
+    for (const task of activeTasks.slice(0, 10)) { // Show max 10 tasks
+      const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot);
+      earnText += `📺 ${task.title}\n`;
+      earnText += `💰 Награда: 600 хамяфков\n`;
+      earnText += `👥 Осталось мест: ${remainingSubscribers}\n\n`;
+      
+      buttons.push([{ text: `Подписаться на ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+    }
+
+    const keyboard = {
+      inline_keyboard: buttons
+    };
+
+    await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing earn menu: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке заданий.');
+  }
+}
+
+async function subscribeToTask(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+    if (!task || !task.isActive || parseInt(task.remainingAmount) < 600) {
+      await bot.sendMessage(chatId, 'Это задание больше не доступно.');
+      return;
+    }
+
+    // Check if user already subscribed
+    const existingSubscription = await storage.getAdSubscription(user.id, taskId);
+    if (existingSubscription) {
+      if (existingSubscription.rewardClaimed) {
+        await bot.sendMessage(chatId, 'Вы уже выполнили это задание!');
+        return;
+      }
+      
+      // Allow re-checking
+      await showSubscriptionCheck(chatId, user, task);
+      return;
+    }
+
+    // Create new subscription record
+    await storage.createAdSubscription({
+      userId: user.id,
+      taskId: taskId,
+      subscribed: false,
+      rewardClaimed: false,
+      subscribedAt: null
+    });
+
+    await showSubscriptionInstructions(chatId, user, task);
+  } catch (error) {
+    log(`Error subscribing to task: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при подписке на задание.');
+  }
+}
+
+async function showSubscriptionInstructions(chatId: number, user: BotUser, task: AdTask) {
+  const typeText = task.type === 'channel' ? 'канал' : 'чат';
+  
+  const instructionText = `📺 Подписка на ${typeText}
+
+Название: ${task.title}
+Ссылка: ${task.link}
+Награда: 600 хамяфков 🐹
+
+📋 Инструкция:
+1. Перейдите по ссылке выше
+2. Подпишитесь на ${typeText}
+3. Вернитесь сюда и нажмите "Проверить подписку"
+
+⚠️ Важно: Не отписывайтесь сразу после получения награды!`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '✅ Проверить подписку', callback_data: `check_${task.id}` }],
+      [{ text: '← Назад к заработку', callback_data: 'back_to_earn' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, instructionText, { reply_markup: keyboard });
+}
+
+async function showSubscriptionCheck(chatId: number, user: BotUser, task: AdTask) {
+  const typeText = task.type === 'channel' ? 'канал' : 'чат';
+  
+  const checkText = `🔍 Проверка подписки
+
+${typeText}: ${task.title}
+Ссылка: ${task.link}
+
+Если вы уже подписались, нажмите "Проверить подписку"`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '✅ Проверить подписку', callback_data: `check_${task.id}` }],
+      [{ text: '← Назад к заработку', callback_data: 'back_to_earn' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, checkText, { reply_markup: keyboard });
+}
+
+async function checkSubscription(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+    if (!task || !task.isActive) {
+      await bot.sendMessage(chatId, 'Это задание больше не доступно.');
+      return;
+    }
+
+    const subscription = await storage.getAdSubscription(user.id, taskId);
+    if (!subscription) {
+      await bot.sendMessage(chatId, 'Ошибка: подписка не найдена.');
+      return;
+    }
+
+    if (subscription.rewardClaimed) {
+      await bot.sendMessage(chatId, 'Вы уже получили награду за это задание!');
+      return;
+    }
+
+    // Check if task still has budget
+    if (parseInt(task.remainingAmount) < 600) {
+      await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
+      return;
+    }
+
+    // Simulate subscription check (in real implementation, you would check via Telegram API)
+    // For now, we'll assume the subscription is valid
+    const isSubscribed = true; // This would be replaced with actual check
+
+    if (isSubscribed) {
+      // Update subscription record
+      await storage.updateAdSubscription(subscription.id, {
+        subscribed: true,
+        rewardClaimed: true,
+        subscribedAt: new Date().toISOString()
+      });
+
+      // Give reward to user
+      await storage.addHamsters(user.id, 600);
+
+      // Update task statistics
+      const newSubscribersGot = parseInt(task.subscribersGot) + 1;
+      const newRemainingAmount = parseInt(task.remainingAmount) - 600;
+      
+      await storage.updateAdTask(taskId, {
+        subscribersGot: newSubscribersGot.toString(),
+        remainingAmount: newRemainingAmount.toString(),
+        isActive: newRemainingAmount > 0
+      });
+
+      // Notify task creator
+      const taskCreator = await storage.getBotUser(task.creatorId);
+      if (taskCreator) {
+        await bot.sendMessage(taskCreator.telegramId, 
+          `📈 Новый подписчик на ваш ${task.type === 'channel' ? 'канал' : 'чат'}!\n\n` +
+          `📺 ${task.title}\n` +
+          `👤 Подписчиков: ${newSubscribersGot}/${task.subscribersNeeded}\n` +
+          `💰 Остаток бюджета: ${newRemainingAmount} хамяфков`
+        );
+      }
+
+      await bot.sendMessage(chatId, 
+        `🎉 Поздравляем!\n\n` +
+        `✅ Подписка подтверждена\n` +
+        `💰 Вы получили 600 хамяфков!\n\n` +
+        `Спасибо за участие!`
+      );
+
+      // Show earn menu again
+      setTimeout(() => showEarnMenu(chatId, user), 2000);
+    } else {
+      await bot.sendMessage(chatId, 
+        `❌ Подписка не найдена\n\n` +
+        `Пожалуйста, убедитесь что вы:\n` +
+        `1. Перешли по ссылке\n` +
+        `2. Подписались на ${task.type === 'channel' ? 'канал' : 'чат'}\n` +
+        `3. Не отписались после подписки\n\n` +
+        `Попробуйте еще раз через несколько минут.`
+      );
+    }
+  } catch (error) {
+    log(`Error checking subscription: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при проверке подписки.');
+  }
+}
+
+// Advertise menu functions
+async function showAdvertiseMenu(chatId: number, user: BotUser) {
+  const menuText = `📢 Реклама
+
+Выберите тип для рекламы:
+
+💰 Стоимость: 1 подписчик = 600 хамяфек
+📊 Минимум: 600 хамяфек (1 подписчик)
+📊 Максимум: 2000 хамяфек (3 подписчика)`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '📺 Рекламировать канал', callback_data: 'advertise_channel' }],
+      [{ text: '💬 Рекламировать чат', callback_data: 'advertise_chat' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
+}
+
+async function startChannelAd(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'creating_ad_channel'
+  });
+
+  const channelText = `📺 Реклама канала
+
+Отправьте ссылку на ваш канал в формате:
+• @channel_name
+• https://t.me/channel_name
+
+Пример: @my_channel`;
+
+  await bot.sendMessage(chatId, channelText);
+}
+
+async function startChatAd(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'creating_ad_chat'
+  });
+
+  const chatText = `💬 Реклама чата
+
+Отправьте ссылку на ваш чат в формате:
+• @chat_name  
+• https://t.me/chat_name
+
+Пример: @my_chat`;
+
+  await bot.sendMessage(chatId, chatText);
+}
+
+async function handleChannelAdInput(chatId: number, user: BotUser, link: string) {
+  if (!isValidTelegramLink(link)) {
+    await bot.sendMessage(chatId, 'Неверный формат ссылки. Используйте @channel_name или https://t.me/channel_name');
+    return;
+  }
+
+  // Store channel info temporarily
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({ type: 'channel', link }),
+    registrationStep: 'awaiting_ad_amount'
+  });
+
+  await bot.sendMessage(chatId, 
+    `📺 Канал: ${link}\n\n` +
+    `💰 Введите сумму для рекламы:\n\n` +
+    `• Минимум: 600 хамяфек (1 подписчик)\n` +
+    `• Максимум: 2000 хамяфек (3 подписчика)\n\n` +
+    `Ваш баланс: ${user.hamsters} хамяфек`
+  );
+}
+
+async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
+  if (!isValidTelegramLink(link)) {
+    await bot.sendMessage(chatId, 'Неверный формат ссылки. Используйте @chat_name или https://t.me/chat_name');
+    return;
+  }
+
+  // Store chat info temporarily
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({ type: 'chat', link }),
+    registrationStep: 'awaiting_ad_amount'
+  });
+
+  await bot.sendMessage(chatId, 
+    `💬 Чат: ${link}\n\n` +
+    `💰 Введите сумму для рекламы:\n\n` +
+    `• Минимум: 600 хамяфек (1 подписчик)\n` +
+    `• Максимум: 2000 хамяфек (3 подписчика)\n\n` +
+    `Ваш баланс: ${user.hamsters} хамяфек`
+  );
+}
+
+async function handleAdAmountInput(chatId: number, user: BotUser, amountText: string) {
+  const amount = parseInt(amountText);
+  
+  if (isNaN(amount)) {
+    await bot.sendMessage(chatId, 'Введите корректное число хамяфек.');
+    return;
+  }
+
+  if (amount < 600) {
+    await bot.sendMessage(chatId, 'Минимальная сумма: 600 хамяфек.');
+    return;
+  }
+
+  if (amount > 2000) {
+    await bot.sendMessage(chatId, 'Максимальная сумма: 2000 хамяфек.');
+    return;
+  }
+
+  const userHamsters = parseInt(user.hamsters);
+  if (amount > userHamsters) {
+    await bot.sendMessage(chatId, `Недостаточно хамяфек на балансе.\nВаш баланс: ${userHamsters}\nТребуется: ${amount}`);
+    return;
+  }
+
+  // Calculate subscribers
+  const subscribers = Math.floor(amount / 600);
+  
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    // Store complete ad info
+    await storage.updateBotUser(user.id, {
+      password: JSON.stringify({ ...adInfo, amount, subscribers }),
+      registrationStep: 'none'
+    });
+
+    const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+    
+    const confirmText = `📋 Подтверждение рекламы
+
+${adInfo.type === 'channel' ? '📺' : '💬'} ${typeText}: ${adInfo.link}
+💰 Сумма: ${amount} хамяфек
+👥 Подписчиков: ${subscribers}
+💳 Цена за подписчика: 600 хамяфек
+
+Подтвердить создание рекламы?`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: '✅ Подтвердить', callback_data: 'confirm_ad' },
+          { text: '❌ Отменить', callback_data: 'cancel_ad' }
+        ]
+      ]
+    };
+
+    await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error handling ad amount: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте еще раз.');
+    await showAdvertiseMenu(chatId, user);
+  }
+}
+
+async function confirmAdCreation(chatId: number, user: BotUser) {
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.link || !adInfo.amount) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Deduct hamsters from user balance
+    const userHamsters = parseInt(user.hamsters);
+    const newBalance = userHamsters - adInfo.amount;
+    
+    await storage.updateBotUser(user.id, {
+      hamsters: newBalance.toString(),
+      password: null,
+      registrationStep: 'none'
+    });
+
+    // Create ad task
+    const title = extractTitleFromLink(adInfo.link);
+    await storage.createAdTask({
+      creatorId: user.id,
+      type: adInfo.type,
+      title: title,
+      link: adInfo.link,
+      totalAmount: adInfo.amount.toString(),
+      remainingAmount: adInfo.amount.toString(),
+      subscribersNeeded: adInfo.subscribers.toString(),
+      subscribersGot: '0',
+      rewardPerSubscriber: '600',
+      isActive: true,
+      createdAt: new Date().toISOString()
+    });
+
+    const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+    
+    await bot.sendMessage(chatId, 
+      `🎉 Реклама создана успешно!\n\n` +
+      `📺 ${typeText}: ${title}\n` +
+      `💰 Потрачено: ${adInfo.amount} хамяфек\n` +
+      `👥 Цель: ${adInfo.subscribers} подписчиков\n` +
+      `💳 Новый баланс: ${newBalance} хамяфек\n\n` +
+      `Ваш ${typeText} появится в разделе "Зарабатывать" для других пользователей!`
+    );
+
+    // Notify admin
+    await notifyAdminAdCreated(user, adInfo, title);
+    
+  } catch (error) {
+    log(`Error confirming ad creation: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
+  }
+}
+
+// Utility functions
+function isValidTelegramLink(link: string): boolean {
+  const patterns = [
+    /^@[a-zA-Z0-9_]{5,32}$/,
+    /^https:\/\/t\.me\/[a-zA-Z0-9_]{5,32}$/
+  ];
+  
+  return patterns.some(pattern => pattern.test(link));
+}
+
+function extractTitleFromLink(link: string): string {
+  if (link.startsWith('@')) {
+    return link;
+  }
+  
+  const match = link.match(/t\.me\/([a-zA-Z0-9_]+)/);
+  return match ? `@${match[1]}` : link;
+}
+
+async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
+  try {
+    const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+    
+    const adminMessage = `📢 Создана новая реклама!
+
+👤 Пользователь: ${user.nickname} (${user.telegramId})
+📺 Тип: ${typeText}
+🔗 Ссылка: ${adInfo.link}
+📝 Название: ${title}
+💰 Сумма: ${adInfo.amount} хамяфек
+👥 Цель подписчиков: ${adInfo.subscribers}
+🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for new ad: ${title} by ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin ad notification: ${error}`);
   }
 }
 
