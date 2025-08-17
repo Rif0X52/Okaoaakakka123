@@ -56,7 +56,7 @@ export function setupBot() {
     }
   });
 
-  // Handle text messages (for nickname input)
+  // Handle text messages (for nickname input and menu buttons)
   bot.on('message', async (msg) => {
     if (msg.text?.startsWith('/')) return; // Ignore commands
     
@@ -69,6 +69,13 @@ export function setupBot() {
       
       if (!user) return;
 
+      // Handle menu button clicks
+      if (text === 'Профиль' && user.isRegistered) {
+        await showProfile(chatId, user);
+        return;
+      }
+
+      // Handle registration/editing states
       if (user.registrationStep === 'awaiting_nickname') {
         await handleNicknameInput(chatId, user, text);
       } else if (user.registrationStep === 'awaiting_password') {
@@ -101,12 +108,6 @@ export function setupBot() {
       await bot.answerCallbackQuery(callbackQuery.id);
 
       switch (data) {
-        case 'profile':
-          await showProfile(chatId, user);
-          break;
-        case 'back_to_menu':
-          await showMainMenu(chatId, user.nickname);
-          break;
         case 'confirm_password':
           await confirmPassword(chatId, user);
           break;
@@ -141,7 +142,7 @@ export function setupBot() {
 }
 
 async function startRegistration(chatId: number, firstName: string) {
-  const welcomeText = `Привет, ${firstName}! 👋
+  const welcomeText = `Привет, ${firstName}!
 
 Добро пожаловать в наш бот! Для начала работы необходимо пройти регистрацию.
 
@@ -181,7 +182,7 @@ async function handleNicknameInput(chatId: number, user: BotUser, nickname: stri
     registrationStep: 'awaiting_password'
   });
 
-  await bot.sendMessage(chatId, `✅ Никнейм "${nickname}" принят!
+  await bot.sendMessage(chatId, `Никнейм "${nickname}" принят!
 
 Теперь создайте пароль для вашего аккаунта.
 Пароль должен содержать минимум 6 символов:`);
@@ -212,8 +213,8 @@ async function handlePasswordInput(chatId: number, user: BotUser, password: stri
   const keyboard = {
     inline_keyboard: [
       [
-        { text: '✅ Да, подтверждаю', callback_data: 'confirm_password' },
-        { text: '❌ Нет, изменить', callback_data: 'reject_password' }
+        { text: 'Да, подтверждаю', callback_data: 'confirm_password' },
+        { text: 'Нет, изменить', callback_data: 'reject_password' }
       ]
     ]
   };
@@ -233,10 +234,10 @@ async function confirmPassword(chatId: number, user: BotUser) {
     registrationStep: 'none'
   });
 
-  await bot.sendMessage(chatId, `🎉 Регистрация завершена успешно!
+  await bot.sendMessage(chatId, `Регистрация завершена успешно!
 
-✅ Никнейм: ${user.nickname}
-✅ Пароль: создан
+Никнейм: ${user.nickname}
+Пароль: создан
 
 Добро пожаловать в систему!`);
 
@@ -256,34 +257,28 @@ async function rejectPassword(chatId: number, user: BotUser) {
 }
 
 async function showMainMenu(chatId: number, nickname: string) {
-  const menuText = `Главное меню
-
-Добро пожаловать, ${nickname}! 
-
-Выберите действие:`;
+  const menuText = `Добро пожаловать, ${nickname}!`;
 
   const keyboard = {
-    inline_keyboard: [
-      [{ text: '👤 Профиль', callback_data: 'profile' }]
-    ]
+    keyboard: [
+      [{ text: 'Профиль' }]
+    ],
+    resize_keyboard: true,
+    one_time_keyboard: false
   };
 
   await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
 }
 
 async function showProfile(chatId: number, user: BotUser) {
-  const profileText = `👤 Ваш профиль
+  const profileText = `Профиль
 
-📱 Telegram ID: ${user.telegramId}
-🎯 Никнейм: ${user.nickname}
-👤 Имя: ${user.firstName || 'Не указано'}
-📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
-📞 Телефон: ${user.phoneNumber || 'Не указан'}`;
+ID: ${user.telegramId}
+Никнейм: ${user.nickname}`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '⚙️ Дополнительно', callback_data: 'additional_menu' }],
-      [{ text: '⬅️ Назад в меню', callback_data: 'back_to_menu' }]
+      [{ text: 'Дополнительно', callback_data: 'additional_menu' }]
     ]
   };
 
@@ -291,16 +286,16 @@ async function showProfile(chatId: number, user: BotUser) {
 }
 
 async function showAdditionalMenu(chatId: number) {
-  const menuText = `⚙️ Дополнительные настройки
+  const menuText = `Дополнительные настройки
 
 Выберите что хотите изменить:`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '✏️ Изменить никнейм', callback_data: 'change_nickname' }],
-      [{ text: '🔒 Изменить пароль', callback_data: 'change_password' }],
-      [{ text: '📞 Поделиться контактом', callback_data: 'share_contact' }],
-      [{ text: '⬅️ Назад к профилю', callback_data: 'back_to_profile' }]
+      [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
+      [{ text: 'Изменить пароль', callback_data: 'change_password' }],
+      [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
+      [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
     ]
   };
 
@@ -350,7 +345,7 @@ async function handleNicknameChange(chatId: number, user: BotUser, newNickname: 
     registrationStep: 'none'
   });
 
-  await bot.sendMessage(chatId, `✅ Никнейм успешно изменен!
+  await bot.sendMessage(chatId, `Никнейм успешно изменен!
 
 Старый: ${user.nickname}
 Новый: ${newNickname}`);
@@ -364,7 +359,7 @@ async function startPasswordChange(chatId: number, user: BotUser) {
     registrationStep: 'changing_password'
   });
 
-  await bot.sendMessage(chatId, `🔒 Изменение пароля
+  await bot.sendMessage(chatId, `Изменение пароля
 
 Введите новый пароль:
 • Минимум 6 символов
@@ -389,7 +384,7 @@ async function handlePasswordChange(chatId: number, user: BotUser, newPassword: 
     registrationStep: 'none'
   });
 
-  await bot.sendMessage(chatId, `✅ Пароль успешно изменен!
+  await bot.sendMessage(chatId, `Пароль успешно изменен!
 
 Новый пароль сохранен в системе.`);
 
@@ -398,13 +393,13 @@ async function handlePasswordChange(chatId: number, user: BotUser, newPassword: 
 }
 
 async function requestContact(chatId: number) {
-  const requestText = `📞 Поделиться контактом
+  const requestText = `Поделиться контактом
 
 Чтобы поделиться вашим номером телефона, нажмите кнопку ниже:`;
 
   const keyboard = {
     keyboard: [
-      [{ text: '📞 Поделиться контактом', request_contact: true }]
+      [{ text: 'Поделиться контактом', request_contact: true }]
     ],
     one_time_keyboard: true,
     resize_keyboard: true
@@ -430,10 +425,10 @@ bot.on('contact', async (msg) => {
       phoneNumber: contact.phone_number
     });
 
-    await bot.sendMessage(chatId, `✅ Спасибо за предоставление контакта!
+    await bot.sendMessage(chatId, `Спасибо за предоставление контакта!
 
-📞 Номер: ${contact.phone_number}
-👤 Имя: ${contact.first_name} ${contact.last_name || ''}
+Номер: ${contact.phone_number}
+Имя: ${contact.first_name} ${contact.last_name || ''}
 
 Информация сохранена в профиле.`, {
       reply_markup: { remove_keyboard: true }
