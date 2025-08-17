@@ -7,7 +7,7 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
-  
+
   // Bot user methods
   getBotUsers(): Promise<BotUser[]>;
   getBotUser(id: string): Promise<BotUser | undefined>;
@@ -17,6 +17,9 @@ export interface IStorage {
   createBotUser(user: InsertBotUser): Promise<BotUser>;
   updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined>;
   deleteBotUser(id: string): Promise<boolean>;
+  addHamsters(userId: string, amount: number): Promise<BotUser | null>;
+  getBotUserByReferralCode(code: string): Promise<BotUser | null>;
+  generateReferralCode(userId: string): Promise<string | null>;
 }
 
 export class FileStorage implements IStorage {
@@ -115,8 +118,8 @@ export class FileStorage implements IStorage {
   async createBotUser(insertBotUser: InsertBotUser): Promise<BotUser> {
     const botUsers = await this.getBotUsers();
     const id = randomUUID();
-    const botUser: BotUser = { 
-      ...insertBotUser, 
+    const botUser: BotUser = {
+      ...insertBotUser,
       id,
       firstName: insertBotUser.firstName ?? null,
       lastName: insertBotUser.lastName ?? null,
@@ -124,7 +127,10 @@ export class FileStorage implements IStorage {
       password: insertBotUser.password ?? null,
       phoneNumber: insertBotUser.phoneNumber ?? null,
       isRegistered: insertBotUser.isRegistered ?? false,
-      registrationStep: insertBotUser.registrationStep ?? "none"
+      registrationStep: insertBotUser.registrationStep ?? "none",
+      hamsters: insertBotUser.hamsters ?? "0", // Initialize hamsters
+      referralCode: null, // Initialize referral code
+      referredBy: null, // Initialize referredBy
     };
     botUsers.push(botUser);
     await this.saveBotUsers(botUsers);
@@ -134,11 +140,11 @@ export class FileStorage implements IStorage {
   async updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined> {
     const botUsers = await this.getBotUsers();
     const userIndex = botUsers.findIndex(user => user.id === id);
-    
+
     if (userIndex === -1) {
       return undefined;
     }
-    
+
     const updatedUser: BotUser = { ...botUsers[userIndex], ...updates };
     botUsers[userIndex] = updatedUser;
     await this.saveBotUsers(botUsers);
@@ -149,13 +155,50 @@ export class FileStorage implements IStorage {
     const botUsers = await this.getBotUsers();
     const initialLength = botUsers.length;
     const filteredUsers = botUsers.filter(user => user.id !== id);
-    
+
     if (filteredUsers.length === initialLength) {
       return false; // User not found
     }
-    
+
     await this.saveBotUsers(filteredUsers);
     return true;
+  }
+
+  async addHamsters(userId: string, amount: number): Promise<BotUser | null> {
+    try {
+      const user = await this.getBotUser(userId);
+      if (!user) return null;
+
+      const currentHamsters = parseInt(user.hamsters || '0');
+      const newAmount = currentHamsters + amount;
+
+      const updatedUser = await this.updateBotUser(userId, { hamsters: newAmount.toString() });
+      return updatedUser || null;
+    } catch (error) {
+      console.error('Error adding hamsters:', error);
+      return null;
+    }
+  }
+
+  async getBotUserByReferralCode(code: string): Promise<BotUser | null> {
+    const botUsers = await this.getBotUsers();
+    const user = botUsers.find(u => u.referralCode === code);
+    return user || null;
+  }
+
+  async generateReferralCode(userId: string): Promise<string | null> {
+    const user = await this.getBotUser(userId);
+    if (!user) return null;
+
+    if (user.referralCode) {
+      return user.referralCode; // Return existing code if already generated
+    }
+
+    // Generate unique referral code
+    const code = `ref_${user.telegramId}_${randomUUID().slice(0, 8)}`; // Shortened UUID for brevity
+
+    const updatedUser = await this.updateBotUser(userId, { referralCode: code });
+    return updatedUser ? updatedUser.referralCode : null;
   }
 }
 

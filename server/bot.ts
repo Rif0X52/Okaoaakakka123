@@ -20,18 +20,28 @@ export function setupBot() {
   log('Setting up Telegram bot...');
 
   // Handle /start command
-  bot.onText(/\/start/, async (msg) => {
+  bot.onText(/\/start(.*)/, async (msg, match) => {
     const chatId = msg.chat.id;
     const telegramId = msg.from?.id.toString() || '';
     const firstName = msg.from?.first_name || '';
     const lastName = msg.from?.last_name || '';
     const username = msg.from?.username || '';
+    const referralCode = match?.[1]?.trim();
 
     try {
       // Check if user already exists
       let user = await storage.getBotUserByTelegramId(telegramId);
       
       if (!user) {
+        // Handle referral if provided
+        let referredBy = null;
+        if (referralCode) {
+          const referrer = await storage.getBotUserByReferralCode(referralCode);
+          if (referrer && referrer.telegramId !== telegramId) {
+            referredBy = referrer.id;
+          }
+        }
+        
         // Create new user
         user = await storage.createBotUser({
           telegramId,
@@ -40,8 +50,15 @@ export function setupBot() {
           lastName,
           username,
           isRegistered: false,
-          registrationStep: 'none'
+          registrationStep: 'none',
+          hamsters: '0',
+          referredBy
         });
+        
+        // If user was referred, notify about bonus (will be given after registration)
+        if (referredBy) {
+          await bot.sendMessage(chatId, '🎉 Добро пожаловать! Вы были приглашены другом. После регистрации вы и ваш друг получите бонусы! 🐹');
+        }
       }
 
       if (user.isRegistered) {
@@ -146,6 +163,9 @@ export function setupBot() {
           break;
         case 'back_to_profile':
           await showProfile(chatId, user);
+          break;
+        case 'referral_link':
+          await showReferralLink(chatId, user);
           break;
         case 'create_account':
           // Check account limit before allowing new registration
@@ -365,15 +385,13 @@ async function showMainMenu(chatId: number, nickname: string) {
 }
 
 async function showProfile(chatId: number, user: BotUser) {
-  const telegramId = user.telegramId;
-  const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
-  const registeredAccounts = userAccounts.filter(acc => acc.isRegistered);
+  const hamsters = user.hamsters || '0';
   
-  const profileText = `Профиль
+  const profileText = `Профиль 🐹
 
 ID: ${user.telegramId}
 Текущий никнейм: ${user.nickname}
-Всего аккаунтов: ${registeredAccounts.length}/3`;
+Хамяфки: ${hamsters} 🐹`;
 
   const keyboard = {
     inline_keyboard: [
@@ -396,7 +414,8 @@ async function showAdditionalMenu(chatId: number) {
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
-    [{ text: 'Поделиться контактом', callback_data: 'share_contact' }]
+    [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
+    [{ text: 'Реф ссылка 🔗', callback_data: 'referral_link' }]
   ];
 
   // Add create account button if user has less than 3 accounts
@@ -550,19 +569,41 @@ bot.on('contact', async (msg) => {
         registrationStep: 'none'
       });
 
+      // Handle referral bonus
+      if (user.referredBy) {
+        // Give bonus to referrer
+        await storage.addHamsters(user.referredBy, 5000);
+        
+        // Get referrer info for notification
+        const referrer = await storage.getBotUser(user.referredBy);
+        if (referrer) {
+          await bot.sendMessage(referrer.telegramId, `🎉 Ваш друг ${user.nickname} зарегистрировался! Вы получили 5000 хамяфков! 🐹`);
+          
+          // Notify admin about referral bonus
+          await notifyAdminReferralBonus(referrer, user);
+        }
+      }
+
       // Save contact to separate file for admin
       await saveContactToFile(user, contact);
 
       // Send notification to admin
       await notifyAdmin(user, contact);
 
-      await bot.sendMessage(chatId, `Регистрация завершена успешно!
+      let registrationText = `Регистрация завершена успешно!
 
 Никнейм: ${user.nickname}
 Пароль: создан
 Контакт: ${contact.phone_number}
+Хамяфки: 0 🐹
 
-Добро пожаловать в систему!`, {
+Добро пожаловать в систему!`;
+
+      if (user.referredBy) {
+        registrationText += `\n\n🎉 Спасибо за использование реферальной ссылки!`;
+      }
+
+      await bot.sendMessage(chatId, registrationText, {
         reply_markup: { remove_keyboard: true }
       });
 
@@ -756,6 +797,44 @@ async function switchToAccount(chatId: number, telegramId: string, accountId: st
   }
 }
 
+async function showReferralLink(chatId: number, user: BotUser) {
+  try {
+    let referralCode = user.referralCode;
+    
+    // Generate referral code if user doesn't have one
+    if (!referralCode) {
+      referralCode = await storage.generateReferralCode(user.id);
+      if (!referralCode) {
+        await bot.sendMessage(chatId, 'Произошла ошибка при создании реферальной ссылки.');
+        return;
+      }
+    }
+    
+    const botUsername = (await bot.getMe()).username;
+    const referralLink = `https://t.me/${botUsername}?start=${referralCode}`;
+    
+    const referralText = `🔗 Ваша реферальная ссылка
+
+Приглашайте друзей и получайте 5000 хамяфков за каждого зарегистрированного пользователя! 🐹
+
+Ваша ссылка:
+${referralLink}
+
+Поделитесь этой ссылкой с друзьями!`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: 'Назад к дополнительным настройкам', callback_data: 'additional_menu' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, referralText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing referral link: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при получении реферальной ссылки.');
+  }
+}
+
 // Helper functions for contact handling
 async function saveContactToFile(user: BotUser, contact: any) {
   try {
@@ -882,6 +961,22 @@ async function notifyAdminError(operation: string, errorMessage: string, telegra
     log(`Admin error notification sent: ${operation}`);
   } catch (error) {
     log(`Error sending admin error notification: ${error}`);
+  }
+}
+
+async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
+  try {
+    const adminMessage = `🎁 Реферальный бонус выдан!
+
+👤 Пригласивший: ${referrer.nickname} (${referrer.telegramId})
+👤 Новый пользователь: ${newUser.nickname} (${newUser.telegramId})
+💰 Бонус: 5000 хамяфков
+🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin referral bonus notification sent: ${referrer.nickname} -> ${newUser.nickname}`);
+  } catch (error) {
+    log(`Error sending admin referral bonus notification: ${error}`);
   }
 }
 

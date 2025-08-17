@@ -20,6 +20,9 @@ export const botUsers = pgTable("bot_users", {
   phoneNumber: text("phone_number"),
   isRegistered: boolean("is_registered").default(false),
   registrationStep: text("registration_step").default("none"), // none, awaiting_nickname, awaiting_password, awaiting_password_confirm, awaiting_contact, changing_nickname, changing_password, login_nickname, login_password
+  hamsters: text("hamsters").default("0"), // Currency amount as string to handle large numbers
+  referredBy: text("referred_by"), // ID of user who referred this user
+  referralCode: text("referral_code").unique(), // Unique referral code for this user
 });
 
 export const insertUserSchema = createInsertSchema(users).pick({
