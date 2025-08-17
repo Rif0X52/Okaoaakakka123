@@ -1604,8 +1604,8 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribe
     return;
   }
 
-  if (subscribers > 100) {
-    await bot.sendMessage(chatId, 'Максимальное количество подписчиков: 100.');
+  if (subscribers > 500000) {
+    await bot.sendMessage(chatId, 'Максимальное количество подписчиков: 500000.');
     return;
   }
 
