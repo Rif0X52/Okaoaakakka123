@@ -41,9 +41,15 @@ Removed emojis/stickers from bot interface per user request.
   - Choice between creating new account or logging into existing account
   - Nickname validation with Russian/English character support  
   - Password creation with confirmation via inline keyboard buttons
-  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm, login_nickname, login_password, changing_nickname, changing_password)
+  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm, login_nickname, login_password, changing_nickname, changing_password, creating_ad_channel, creating_ad_chat, awaiting_ad_price, awaiting_ad_subscribers)
   - Account deletion with confirmation
   - Login system with nickname and password verification
+- **Advertising System**: 
+  - Two-part system: "Earn" and "Advertise" options
+  - Advertising flow: channel/chat selection, admin permission requirements, custom price-per-subscriber input (600-2000 hamyafki range), subscriber count input, total cost calculation and confirmation
+  - Earning system: task list display (filtered to exclude own tasks), subscription verification, hamyafki rewards based on advertiser's set price
+  - Restriction: Task creators cannot complete their own advertising tasks
+  - Admin permission requirement for subscription verification in channels/chats
 - **Command Handling**: Structured bot command system with callback query support
 - **Data Synchronization**: Shared schema types between web app and bot users
 

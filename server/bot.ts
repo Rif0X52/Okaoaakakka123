@@ -123,8 +123,10 @@ export function setupBot() {
         await handleChannelAdInput(chatId, user, text);
       } else if (user.registrationStep === 'creating_ad_chat') {
         await handleChatAdInput(chatId, user, text);
-      } else if (user.registrationStep === 'awaiting_ad_amount') {
-        await handleAdAmountInput(chatId, user, text);
+      } else if (user.registrationStep === 'awaiting_ad_price') {
+        await handleAdPriceInput(chatId, user, text);
+      } else if (user.registrationStep === 'awaiting_ad_subscribers') {
+        await handleAdSubscribersInput(chatId, user, text);
       } else if (user.registrationStep === 'awaiting_contact') {
         await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
       }
@@ -1026,9 +1028,12 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 // Earn menu functions
 async function showEarnMenu(chatId: number, user: BotUser) {
   try {
-    const activeTasks = await storage.getActiveAdTasks();
+    const allTasks = await storage.getActiveAdTasks();
     
-    if (activeTasks.length === 0) {
+    // Filter out tasks created by current user
+    const availableTasks = allTasks.filter(task => task.creatorId !== user.id);
+    
+    if (availableTasks.length === 0) {
       await bot.sendMessage(chatId, `Заработок
 
 Пока нет доступных заданий для заработка.
@@ -1043,13 +1048,23 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 `;
 
     const buttons = [];
-    for (const task of activeTasks.slice(0, 10)) { // Show max 10 tasks
+    for (const task of availableTasks.slice(0, 10)) { // Show max 10 tasks
       const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot);
+      if (remainingSubscribers <= 0) continue; // Skip completed tasks
+      
       earnText += `${task.title}\n`;
-      earnText += `Награда: 600 хамяфков\n`;
+      earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
       earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
       
       buttons.push([{ text: `Подписаться на ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+    }
+
+    if (buttons.length === 0) {
+      await bot.sendMessage(chatId, `Заработок
+
+Пока нет доступных заданий для заработка.
+Заходите позже!`);
+      return;
     }
 
     const keyboard = {
@@ -1107,7 +1122,7 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
 
 Название: ${task.title}
 Ссылка: ${task.link}
-Награда: 600 хамяфков
+Награда: ${task.rewardPerSubscriber} хамяфков
 
 Инструкция:
 1. Перейдите по ссылке выше
@@ -1166,7 +1181,8 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
     }
 
     // Check if task still has budget
-    if (parseInt(task.remainingAmount) < 600) {
+    const rewardAmount = parseInt(task.rewardPerSubscriber);
+    if (parseInt(task.remainingAmount) < rewardAmount) {
       await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
       return;
     }
@@ -1184,11 +1200,11 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       });
 
       // Give reward to user
-      await storage.addHamsters(user.id, 600);
+      await storage.addHamsters(user.id, rewardAmount);
 
       // Update task statistics
       const newSubscribersGot = parseInt(task.subscribersGot) + 1;
-      const newRemainingAmount = parseInt(task.remainingAmount) - 600;
+      const newRemainingAmount = parseInt(task.remainingAmount) - rewardAmount;
       
       await storage.updateAdTask(taskId, {
         subscribersGot: newSubscribersGot.toString(),
@@ -1210,7 +1226,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       await bot.sendMessage(chatId, 
         `Поздравляем!\n\n` +
         `Подписка подтверждена\n` +
-        `Вы получили 600 хамяфков!\n\n` +
+        `Вы получили ${rewardAmount} хамяфков!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1238,9 +1254,8 @@ async function showAdvertiseMenu(chatId: number, user: BotUser) {
 
 Выберите тип для рекламы:
 
-Стоимость: 1 подписчик = 600 хамяфек
-Минимум: 600 хамяфек (1 подписчик)
-Максимум: 2000 хамяфек (3 подписчика)`;
+Цена за подписчика: от 600 до 2000 хамяфек
+Вы указываете цену за одного подписчика и количество нужных подписчиков`;
 
   const keyboard = {
     inline_keyboard: [
@@ -1259,6 +1274,8 @@ async function startChannelAd(chatId: number, user: BotUser) {
 
   const channelText = `Реклама канала
 
+ВАЖНО: Добавьте бота в ваш канал и сделайте его администратором, чтобы он мог проверять подписки!
+
 Отправьте ссылку на ваш канал в формате:
 • @channel_name
 • https://t.me/channel_name
@@ -1274,6 +1291,8 @@ async function startChatAd(chatId: number, user: BotUser) {
   });
 
   const chatText = `Реклама чата
+
+ВАЖНО: Добавьте бота в ваш чат и сделайте его администратором, чтобы он мог проверять подписки!
 
 Отправьте ссылку на ваш чат в формате:
 • @chat_name  
@@ -1293,14 +1312,12 @@ async function handleChannelAdInput(chatId: number, user: BotUser, link: string)
   // Store channel info temporarily
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({ type: 'channel', link }),
-    registrationStep: 'awaiting_ad_amount'
+    registrationStep: 'awaiting_ad_price'
   });
 
   await bot.sendMessage(chatId, 
     `Канал: ${link}\n\n` +
-    `Введите сумму для рекламы:\n\n` +
-    `• Минимум: 600 хамяфек (1 подписчик)\n` +
-    `• Максимум: 2000 хамяфек (3 подписчика)\n\n` +
+    `Введите цену за одного подписчика (от 600 до 2000 хамяфек):\n\n` +
     `Ваш баланс: ${user.hamsters} хамяфек`
   );
 }
@@ -1314,51 +1331,98 @@ async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
   // Store chat info temporarily
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({ type: 'chat', link }),
-    registrationStep: 'awaiting_ad_amount'
+    registrationStep: 'awaiting_ad_price'
   });
 
   await bot.sendMessage(chatId, 
     `Чат: ${link}\n\n` +
-    `Введите сумму для рекламы:\n\n` +
-    `• Минимум: 600 хамяфек (1 подписчик)\n` +
-    `• Максимум: 2000 хамяфек (3 подписчика)\n\n` +
+    `Введите цену за одного подписчика (от 600 до 2000 хамяфек):\n\n` +
     `Ваш баланс: ${user.hamsters} хамяфек`
   );
 }
 
-async function handleAdAmountInput(chatId: number, user: BotUser, amountText: string) {
-  const amount = parseInt(amountText);
+async function handleAdPriceInput(chatId: number, user: BotUser, priceText: string) {
+  const price = parseInt(priceText);
   
-  if (isNaN(amount)) {
+  if (isNaN(price)) {
     await bot.sendMessage(chatId, 'Введите корректное число хамяфек.');
     return;
   }
 
-  if (amount < 600) {
-    await bot.sendMessage(chatId, 'Минимальная сумма: 600 хамяфек.');
+  if (price < 600) {
+    await bot.sendMessage(chatId, 'Минимальная цена за подписчика: 600 хамяфек.');
     return;
   }
 
-  if (amount > 2000) {
-    await bot.sendMessage(chatId, 'Максимальная сумма: 2000 хамяфек.');
+  if (price > 2000) {
+    await bot.sendMessage(chatId, 'Максимальная цена за подписчика: 2000 хамяфек.');
     return;
   }
 
-  const userHamsters = parseInt(user.hamsters);
-  if (amount > userHamsters) {
-    await bot.sendMessage(chatId, `Недостаточно хамяфек на балансе.\nВаш баланс: ${userHamsters}\nТребуется: ${amount}`);
-    return;
-  }
-
-  // Calculate subscribers
-  const subscribers = Math.floor(amount / 600);
-  
   try {
     const adInfo = JSON.parse(user.password || '{}');
     
+    // Store price and move to next step
+    await storage.updateBotUser(user.id, {
+      password: JSON.stringify({ ...adInfo, price }),
+      registrationStep: 'awaiting_ad_subscribers'
+    });
+
+    await bot.sendMessage(chatId, 
+      `Цена за подписчика: ${price} хамяфек\n\n` +
+      `Теперь введите количество подписчиков, которое вам нужно:`
+    );
+  } catch (error) {
+    log(`Error handling ad price: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте еще раз.');
+    await showAdvertiseMenu(chatId, user);
+  }
+}
+
+async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribersText: string) {
+  const subscribers = parseInt(subscribersText);
+  
+  if (isNaN(subscribers)) {
+    await bot.sendMessage(chatId, 'Введите корректное число подписчиков.');
+    return;
+  }
+
+  if (subscribers < 1) {
+    await bot.sendMessage(chatId, 'Минимальное количество подписчиков: 1.');
+    return;
+  }
+
+  if (subscribers > 100) {
+    await bot.sendMessage(chatId, 'Максимальное количество подписчиков: 100.');
+    return;
+  }
+
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.price) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Calculate total amount
+    const totalAmount = adInfo.price * subscribers;
+    const userHamsters = parseInt(user.hamsters);
+    
+    if (totalAmount > userHamsters) {
+      await bot.sendMessage(chatId, 
+        `Недостаточно хамяфек на балансе.\n\n` +
+        `Требуется: ${totalAmount} хамяфек\n` +
+        `Ваш баланс: ${userHamsters} хамяфек\n` +
+        `Не хватает: ${totalAmount - userHamsters} хамяфек`
+      );
+      return;
+    }
+    
     // Store complete ad info
     await storage.updateBotUser(user.id, {
-      password: JSON.stringify({ ...adInfo, amount, subscribers }),
+      password: JSON.stringify({ ...adInfo, subscribers, totalAmount }),
       registrationStep: 'none'
     });
 
@@ -1367,11 +1431,11 @@ async function handleAdAmountInput(chatId: number, user: BotUser, amountText: st
     const confirmText = `Подтверждение рекламы
 
 ${typeText}: ${adInfo.link}
-Сумма: ${amount} хамяфек
-Подписчиков: ${subscribers}
-Цена за подписчика: 600 хамяфек
+Цена за подписчика: ${adInfo.price} хамяфек
+Количество подписчиков: ${subscribers}
+Общая сумма: ${totalAmount} хамяфек
 
-Подтвердить создание рекламы?`;
+Вам нужно ${totalAmount} хамяфек для ${subscribers} подписчиков по цене ${adInfo.price}. Подтвердить?`;
 
     const keyboard = {
       inline_keyboard: [
@@ -1384,17 +1448,19 @@ ${typeText}: ${adInfo.link}
 
     await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
   } catch (error) {
-    log(`Error handling ad amount: ${error}`);
+    log(`Error handling ad subscribers: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте еще раз.');
     await showAdvertiseMenu(chatId, user);
   }
 }
 
+
+
 async function confirmAdCreation(chatId: number, user: BotUser) {
   try {
     const adInfo = JSON.parse(user.password || '{}');
     
-    if (!adInfo.type || !adInfo.link || !adInfo.amount) {
+    if (!adInfo.type || !adInfo.link || !adInfo.totalAmount || !adInfo.price || !adInfo.subscribers) {
       await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
       await showAdvertiseMenu(chatId, user);
       return;
@@ -1402,7 +1468,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
 
     // Deduct hamsters from user balance
     const userHamsters = parseInt(user.hamsters);
-    const newBalance = userHamsters - adInfo.amount;
+    const newBalance = userHamsters - adInfo.totalAmount;
     
     await storage.updateBotUser(user.id, {
       hamsters: newBalance.toString(),
@@ -1417,11 +1483,11 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
       type: adInfo.type,
       title: title,
       link: adInfo.link,
-      totalAmount: adInfo.amount.toString(),
-      remainingAmount: adInfo.amount.toString(),
+      totalAmount: adInfo.totalAmount.toString(),
+      remainingAmount: adInfo.totalAmount.toString(),
       subscribersNeeded: adInfo.subscribers.toString(),
       subscribersGot: '0',
-      rewardPerSubscriber: '600',
+      rewardPerSubscriber: adInfo.price.toString(),
       isActive: true,
       createdAt: new Date().toISOString()
     });
@@ -1431,7 +1497,8 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
     await bot.sendMessage(chatId, 
       `Реклама создана успешно!\n\n` +
       `${typeText}: ${title}\n` +
-      `Потрачено: ${adInfo.amount} хамяфек\n` +
+      `Потрачено: ${adInfo.totalAmount} хамяфек\n` +
+      `Цена за подписчика: ${adInfo.price} хамяфек\n` +
       `Цель: ${adInfo.subscribers} подписчиков\n` +
       `Новый баланс: ${newBalance} хамяфек\n\n` +
       `Ваш ${typeText} появится в разделе "Зарабатывать" для других пользователей!`
@@ -1475,7 +1542,8 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
 Тип: ${typeText}
 Ссылка: ${adInfo.link}
 Название: ${title}
-Сумма: ${adInfo.amount} хамяфек
+Общая сумма: ${adInfo.totalAmount} хамяфек
+Цена за подписчика: ${adInfo.price} хамяфек
 Цель подписчиков: ${adInfo.subscribers}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
