@@ -45,10 +45,8 @@ export function setupBot() {
         // Show main menu for registered users
         await showMainMenu(chatId, user.nickname);
       } else {
-        // Start registration process
-        await startRegistration(chatId, firstName);
-        // Update user registration step
-        await storage.updateBotUser(user.id, { registrationStep: 'awaiting_nickname' });
+        // Show registration choice
+        await showRegistrationChoice(chatId);
       }
     } catch (error) {
       log(`Error handling /start command: ${error}`);
@@ -86,6 +84,10 @@ export function setupBot() {
         await handleNicknameChange(chatId, user, text);
       } else if (user.registrationStep === 'changing_password') {
         await handlePasswordChange(chatId, user, text);
+      } else if (user.registrationStep === 'login_nickname') {
+        await handleLoginNickname(chatId, user, text);
+      } else if (user.registrationStep === 'login_password') {
+        await handleLoginPassword(chatId, user, text);
       }
     } catch (error) {
       log(`Error handling message: ${error}`);
@@ -126,8 +128,27 @@ export function setupBot() {
         case 'share_contact':
           await requestContact(chatId);
           break;
+        case 'delete_account':
+          await confirmDeleteAccount(chatId, user);
+          break;
+        case 'confirm_delete':
+          await deleteAccount(chatId, user);
+          break;
+        case 'cancel_delete':
+          await showAdditionalMenu(chatId);
+          break;
         case 'back_to_profile':
           await showProfile(chatId, user);
+          break;
+        case 'create_account':
+          await showRegistrationChoice(chatId);
+          break;
+        case 'login_account':
+          await startLogin(chatId);
+          break;
+        case 'register_new':
+          await startNewRegistration(chatId, user.firstName || 'Пользователь');
+          await storage.updateBotUser(user.id, { registrationStep: 'awaiting_nickname' });
           break;
         default:
           break;
@@ -141,12 +162,28 @@ export function setupBot() {
   log('Telegram bot setup complete');
 }
 
-async function startRegistration(chatId: number, firstName: string) {
-  const welcomeText = `Привет, ${firstName}!
+async function showRegistrationChoice(chatId: number) {
+  const welcomeText = `Добро пожаловать в наш бот!
 
-Добро пожаловать в наш бот! Для начала работы необходимо пройти регистрацию.
+Выберите действие:`;
 
-Пожалуйста, введите желаемый никнейм:`;
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: 'Создать аккаунт', callback_data: 'register_new' }],
+      [{ text: 'Войти в аккаунт', callback_data: 'login_account' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, welcomeText, { reply_markup: keyboard });
+}
+
+async function startNewRegistration(chatId: number, firstName: string) {
+  const welcomeText = `Создание нового аккаунта
+
+Пожалуйста, введите желаемый никнейм:
+• Минимум 3 символа
+• Максимум 20 символов  
+• Русские/английские буквы, цифры и _`;
 
   await bot.sendMessage(chatId, welcomeText);
 }
@@ -295,6 +332,7 @@ async function showAdditionalMenu(chatId: number) {
       [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
       [{ text: 'Изменить пароль', callback_data: 'change_password' }],
       [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
+      [{ text: 'Удалить аккаунт', callback_data: 'delete_account' }],
       [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
     ]
   };
@@ -441,5 +479,123 @@ bot.on('contact', async (msg) => {
     await bot.sendMessage(chatId, 'Произошла ошибка при сохранении контакта.');
   }
 });
+
+// Delete account functions
+async function confirmDeleteAccount(chatId: number, user: BotUser) {
+  const confirmText = `Удаление аккаунта
+
+Вы уверены, что хотите удалить свой аккаунт?
+Все данные будут безвозвратно утеряны.
+
+Никнейм: ${user.nickname}
+ID: ${user.telegramId}`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [
+        { text: 'Да, удалить', callback_data: 'confirm_delete' },
+        { text: 'Отменить', callback_data: 'cancel_delete' }
+      ]
+    ]
+  };
+
+  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+}
+
+async function deleteAccount(chatId: number, user: BotUser) {
+  try {
+    // Delete user from storage
+    const deleted = await storage.deleteBotUser(user.id);
+    
+    if (deleted) {
+      await bot.sendMessage(chatId, `Аккаунт успешно удален.
+
+Никнейм "${user.nickname}" освобожден.
+Для создания нового аккаунта используйте /start`);
+    } else {
+      await bot.sendMessage(chatId, 'Произошла ошибка при удалении аккаунта.');
+    }
+  } catch (error) {
+    log(`Error deleting account: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при удалении аккаунта.');
+  }
+}
+
+// Login functions
+async function startLogin(chatId: number) {
+  const loginText = `Вход в аккаунт
+
+Введите ваш никнейм:`;
+
+  // Update user step
+  const telegramId = chatId.toString();
+  const user = await storage.getBotUserByTelegramId(telegramId);
+  if (user) {
+    await storage.updateBotUser(user.id, { registrationStep: 'login_nickname' });
+  }
+
+  await bot.sendMessage(chatId, loginText);
+}
+
+async function handleLoginNickname(chatId: number, user: BotUser, nickname: string) {
+  // Find user by nickname
+  const targetUser = await storage.getBotUserByNickname(nickname);
+  
+  if (!targetUser) {
+    await bot.sendMessage(chatId, 'Пользователь с таким никнеймом не найден. Попробуйте еще раз:');
+    return;
+  }
+
+  if (!targetUser.isRegistered || !targetUser.password) {
+    await bot.sendMessage(chatId, 'Этот аккаунт не завершил регистрацию. Попробуйте другой никнейм:');
+    return;
+  }
+
+  // Store target user ID temporarily
+  await storage.updateBotUser(user.id, { 
+    registrationStep: 'login_password',
+    // Store target user ID in a temporary field (we'll add this to schema if needed)
+    password: targetUser.id // temporary storage
+  });
+
+  await bot.sendMessage(chatId, `Никнейм найден: ${nickname}
+
+Введите пароль:`);
+}
+
+async function handleLoginPassword(chatId: number, user: BotUser, password: string) {
+  try {
+    // Get target user ID from temporary storage
+    const targetUserId = user.password; // temporary storage
+    const targetUser = await storage.getBotUser(targetUserId || '');
+
+    if (!targetUser || targetUser.password !== password) {
+      await bot.sendMessage(chatId, 'Неверный пароль. Попробуйте еще раз:');
+      return;
+    }
+
+    // Login successful - update current user with target user data
+    await storage.updateBotUser(user.id, {
+      nickname: targetUser.nickname,
+      password: targetUser.password,
+      phoneNumber: targetUser.phoneNumber,
+      isRegistered: true,
+      registrationStep: 'none'
+    });
+
+    // Delete the target user (avoid duplicates)
+    await storage.deleteBotUser(targetUser.id);
+
+    await bot.sendMessage(chatId, `Успешный вход в аккаунт!
+
+Добро пожаловать, ${targetUser.nickname}!`);
+
+    // Show main menu
+    setTimeout(() => showMainMenu(chatId, targetUser.nickname), 1000);
+  } catch (error) {
+    log(`Error during login: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при входе в аккаунт.');
+  }
+}
 
 export { bot };

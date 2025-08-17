@@ -25,20 +25,24 @@ Bot language preferences: Russian language interface with Russian and English ni
 - **Session Management**: PostgreSQL session store using connect-pg-simple
 
 ## Database Design
-- **Primary Database**: PostgreSQL with Drizzle ORM for type-safe database operations
+- **Primary Database**: File-based JSON storage for persistent data
 - **Schema Management**: Centralized schema definitions in `shared/schema.ts` with Zod validation
-- **Migration System**: Drizzle Kit for database migrations and schema synchronization
-- **Tables**: 
-  - `users` table for web application users with authentication
-  - `bot_users` table for Telegram bot user management with extended registration workflow including password creation and confirmation
+- **Storage System**: FileStorage class with automatic JSON file management in `data/` directory
+- **Data Files**: 
+  - `data/users.json` for web application users with authentication
+  - `data/bot_users.json` for Telegram bot user management with extended registration workflow including password creation and confirmation
+- **Data Persistence**: All user accounts saved to local files, preserved across server restarts
 
 ## Bot Integration
 - **Platform**: Telegram Bot API using node-telegram-bot-api
 - **User Management**: Separate user system for bot users with multi-step registration flow
 - **Registration Process**: 
-  - Nickname validation with Russian/English character support
+  - Choice between creating new account or logging into existing account
+  - Nickname validation with Russian/English character support  
   - Password creation with confirmation via inline keyboard buttons
-  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm)
+  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm, login_nickname, login_password, changing_nickname, changing_password)
+  - Account deletion with confirmation
+  - Login system with nickname and password verification
 - **Command Handling**: Structured bot command system with callback query support
 - **Data Synchronization**: Shared schema types between web app and bot users
 

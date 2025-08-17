@@ -15,6 +15,7 @@ export interface IStorage {
   getBotUserByNickname(nickname: string): Promise<BotUser | undefined>;
   createBotUser(user: InsertBotUser): Promise<BotUser>;
   updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined>;
+  deleteBotUser(id: string): Promise<boolean>;
 }
 
 export class FileStorage implements IStorage {
@@ -136,6 +137,19 @@ export class FileStorage implements IStorage {
     botUsers[userIndex] = updatedUser;
     await this.saveBotUsers(botUsers);
     return updatedUser;
+  }
+
+  async deleteBotUser(id: string): Promise<boolean> {
+    const botUsers = await this.getBotUsers();
+    const initialLength = botUsers.length;
+    const filteredUsers = botUsers.filter(user => user.id !== id);
+    
+    if (filteredUsers.length === initialLength) {
+      return false; // User not found
+    }
+    
+    await this.saveBotUsers(filteredUsers);
+    return true;
   }
 }
 
