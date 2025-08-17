@@ -19,7 +19,7 @@ export const botUsers = pgTable("bot_users", {
   username: text("username"),
   phoneNumber: text("phone_number"),
   isRegistered: boolean("is_registered").default(false),
-  registrationStep: text("registration_step").default("none"), // none, awaiting_nickname, awaiting_password, awaiting_password_confirm, changing_nickname, changing_password
+  registrationStep: text("registration_step").default("none"), // none, awaiting_nickname, awaiting_password, awaiting_password_confirm, awaiting_contact, changing_nickname, changing_password, login_nickname, login_password
 });
 
 export const insertUserSchema = createInsertSchema(users).pick({

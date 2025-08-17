@@ -2,8 +2,11 @@ import TelegramBot from 'node-telegram-bot-api';
 import { storage } from './storage';
 import { log } from './vite';
 import type { BotUser } from '@shared/schema';
+import { promises as fs } from 'fs';
+import { join } from 'path';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
+const ADMIN_ID = '5286005736'; // Admin Telegram ID
 
 if (!BOT_TOKEN) {
   throw new Error('TELEGRAM_BOT_TOKEN environment variable is required');
@@ -88,6 +91,8 @@ export function setupBot() {
         await handleLoginNickname(chatId, user, text);
       } else if (user.registrationStep === 'login_password') {
         await handleLoginPassword(chatId, user, text);
+      } else if (user.registrationStep === 'awaiting_contact') {
+        await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
       }
     } catch (error) {
       log(`Error handling message: ${error}`);
@@ -265,21 +270,26 @@ async function handlePasswordConfirmation(chatId: number, user: BotUser, text: s
 }
 
 async function confirmPassword(chatId: number, user: BotUser) {
-  // Complete registration
+  // Move to contact sharing step
   await storage.updateBotUser(user.id, {
-    isRegistered: true,
-    registrationStep: 'none'
+    registrationStep: 'awaiting_contact'
   });
 
-  await bot.sendMessage(chatId, `Регистрация завершена успешно!
+  const contactText = `Почти готово!
 
-Никнейм: ${user.nickname}
-Пароль: создан
+Для завершения регистрации необходимо поделиться контактом для безопасности.
 
-Добро пожаловать в систему!`);
+Нажмите кнопку ниже чтобы отправить ваш номер телефона:`;
 
-  // Show main menu
-  setTimeout(() => showMainMenu(chatId, user.nickname), 1500);
+  const keyboard = {
+    keyboard: [
+      [{ text: 'Поделиться контактом', request_contact: true }]
+    ],
+    one_time_keyboard: true,
+    resize_keyboard: true
+  };
+
+  await bot.sendMessage(chatId, contactText, { reply_markup: keyboard });
 }
 
 async function rejectPassword(chatId: number, user: BotUser) {
@@ -463,17 +473,46 @@ bot.on('contact', async (msg) => {
       phoneNumber: contact.phone_number
     });
 
-    await bot.sendMessage(chatId, `Спасибо за предоставление контакта!
+    // Check if this is during registration
+    if (user.registrationStep === 'awaiting_contact') {
+      // Complete registration
+      await storage.updateBotUser(user.id, {
+        isRegistered: true,
+        registrationStep: 'none'
+      });
+
+      // Save contact to separate file for admin
+      await saveContactToFile(user, contact);
+
+      // Send notification to admin
+      await notifyAdmin(user, contact);
+
+      await bot.sendMessage(chatId, `Регистрация завершена успешно!
+
+Никнейм: ${user.nickname}
+Пароль: создан
+Контакт: ${contact.phone_number}
+
+Добро пожаловать в систему!`, {
+        reply_markup: { remove_keyboard: true }
+      });
+
+      // Show main menu after registration
+      setTimeout(() => showMainMenu(chatId, user.nickname), 1500);
+    } else {
+      // Regular contact sharing (not during registration)
+      await bot.sendMessage(chatId, `Спасибо за предоставление контакта!
 
 Номер: ${contact.phone_number}
 Имя: ${contact.first_name} ${contact.last_name || ''}
 
 Информация сохранена в профиле.`, {
-      reply_markup: { remove_keyboard: true }
-    });
+        reply_markup: { remove_keyboard: true }
+      });
 
-    // Show profile after contact sharing
-    setTimeout(() => showProfile(chatId, user), 1000);
+      // Show profile after contact sharing
+      setTimeout(() => showProfile(chatId, user), 1000);
+    }
   } catch (error) {
     log(`Error handling contact: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при сохранении контакта.');
@@ -595,6 +634,64 @@ async function handleLoginPassword(chatId: number, user: BotUser, password: stri
   } catch (error) {
     log(`Error during login: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при входе в аккаунт.');
+  }
+}
+
+// Helper functions for contact handling
+async function saveContactToFile(user: BotUser, contact: any) {
+  try {
+    const contactsDir = join(process.cwd(), 'data');
+    const contactsFile = join(contactsDir, 'contacts.json');
+    
+    // Ensure directory exists
+    await fs.mkdir(contactsDir, { recursive: true });
+    
+    // Read existing contacts
+    let contacts = [];
+    try {
+      const data = await fs.readFile(contactsFile, 'utf-8');
+      contacts = JSON.parse(data);
+    } catch (error) {
+      // File doesn't exist, start with empty array
+    }
+    
+    // Add new contact
+    const contactData = {
+      userId: user.id,
+      telegramId: user.telegramId,
+      nickname: user.nickname,
+      phoneNumber: contact.phone_number,
+      firstName: contact.first_name,
+      lastName: contact.last_name || '',
+      username: user.username,
+      registrationDate: new Date().toISOString()
+    };
+    
+    contacts.push(contactData);
+    
+    // Save contacts
+    await fs.writeFile(contactsFile, JSON.stringify(contacts, null, 2), 'utf-8');
+    log(`Contact saved for user ${user.nickname}: ${contact.phone_number}`);
+  } catch (error) {
+    log(`Error saving contact to file: ${error}`);
+  }
+}
+
+async function notifyAdmin(user: BotUser, contact: any) {
+  try {
+    const adminMessage = `Новая регистрация в боте!
+
+👤 Никнейм: ${user.nickname}
+📱 Telegram ID: ${user.telegramId}
+📞 Номер телефона: ${contact.phone_number}
+👤 Имя: ${contact.first_name} ${contact.last_name || ''}
+📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
+🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for new user: ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin notification: ${error}`);
   }
 }
 
