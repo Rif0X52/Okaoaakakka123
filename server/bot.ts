@@ -396,8 +396,7 @@ async function showAdditionalMenu(chatId: number) {
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
-    [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
-    [{ text: 'Переключиться', callback_data: 'switch_accounts' }]
+    [{ text: 'Поделиться контактом', callback_data: 'share_contact' }]
   ];
 
   // Add create account button if user has less than 3 accounts
