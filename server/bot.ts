@@ -75,6 +75,10 @@ export function setupBot() {
         await handlePasswordInput(chatId, user, text);
       } else if (user.registrationStep === 'awaiting_password_confirm') {
         await handlePasswordConfirmation(chatId, user, text);
+      } else if (user.registrationStep === 'changing_nickname') {
+        await handleNicknameChange(chatId, user, text);
+      } else if (user.registrationStep === 'changing_password') {
+        await handlePasswordChange(chatId, user, text);
       }
     } catch (error) {
       log(`Error handling message: ${error}`);
@@ -108,6 +112,21 @@ export function setupBot() {
           break;
         case 'reject_password':
           await rejectPassword(chatId, user);
+          break;
+        case 'additional_menu':
+          await showAdditionalMenu(chatId);
+          break;
+        case 'change_nickname':
+          await startNicknameChange(chatId, user);
+          break;
+        case 'change_password':
+          await startPasswordChange(chatId, user);
+          break;
+        case 'share_contact':
+          await requestContact(chatId);
+          break;
+        case 'back_to_profile':
+          await showProfile(chatId, user);
           break;
         default:
           break;
@@ -258,15 +277,174 @@ async function showProfile(chatId: number, user: BotUser) {
 📱 Telegram ID: ${user.telegramId}
 🎯 Никнейм: ${user.nickname}
 👤 Имя: ${user.firstName || 'Не указано'}
-📝 Username: ${user.username ? '@' + user.username : 'Не указан'}`;
+📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
+📞 Телефон: ${user.phoneNumber || 'Не указан'}`;
 
   const keyboard = {
     inline_keyboard: [
+      [{ text: '⚙️ Дополнительно', callback_data: 'additional_menu' }],
       [{ text: '⬅️ Назад в меню', callback_data: 'back_to_menu' }]
     ]
   };
 
   await bot.sendMessage(chatId, profileText, { reply_markup: keyboard });
 }
+
+async function showAdditionalMenu(chatId: number) {
+  const menuText = `⚙️ Дополнительные настройки
+
+Выберите что хотите изменить:`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '✏️ Изменить никнейм', callback_data: 'change_nickname' }],
+      [{ text: '🔒 Изменить пароль', callback_data: 'change_password' }],
+      [{ text: '📞 Поделиться контактом', callback_data: 'share_contact' }],
+      [{ text: '⬅️ Назад к профилю', callback_data: 'back_to_profile' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
+}
+
+async function startNicknameChange(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'changing_nickname'
+  });
+
+  await bot.sendMessage(chatId, `Текущий никнейм: ${user.nickname}
+
+Введите новый никнейм:
+• Минимум 3 символа
+• Максимум 20 символов
+• Русские/английские буквы, цифры и _`);
+}
+
+async function handleNicknameChange(chatId: number, user: BotUser, newNickname: string) {
+  // Validate nickname (same validation as registration)
+  if (newNickname.length < 3) {
+    await bot.sendMessage(chatId, 'Никнейм должен содержать минимум 3 символа. Попробуйте еще раз:');
+    return;
+  }
+
+  if (newNickname.length > 20) {
+    await bot.sendMessage(chatId, 'Никнейм не должен превышать 20 символов. Попробуйте еще раз:');
+    return;
+  }
+
+  if (!/^[a-zA-Zа-яА-Я0-9_]+$/.test(newNickname)) {
+    await bot.sendMessage(chatId, 'Никнейм может содержать только русские, латинские буквы, цифры и знак подчеркивания. Попробуйте еще раз:');
+    return;
+  }
+
+  // Check if nickname is unique (excluding current user)
+  const existingUser = await storage.getBotUserByNickname(newNickname);
+  if (existingUser && existingUser.id !== user.id) {
+    await bot.sendMessage(chatId, 'Этот никнейм уже занят. Выберите другой:');
+    return;
+  }
+
+  // Update nickname
+  await storage.updateBotUser(user.id, {
+    nickname: newNickname,
+    registrationStep: 'none'
+  });
+
+  await bot.sendMessage(chatId, `✅ Никнейм успешно изменен!
+
+Старый: ${user.nickname}
+Новый: ${newNickname}`);
+
+  // Show updated profile
+  setTimeout(() => showProfile(chatId, { ...user, nickname: newNickname }), 1000);
+}
+
+async function startPasswordChange(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'changing_password'
+  });
+
+  await bot.sendMessage(chatId, `🔒 Изменение пароля
+
+Введите новый пароль:
+• Минимум 6 символов
+• Максимум 50 символов`);
+}
+
+async function handlePasswordChange(chatId: number, user: BotUser, newPassword: string) {
+  // Validate password
+  if (newPassword.length < 6) {
+    await bot.sendMessage(chatId, 'Пароль должен содержать минимум 6 символов. Попробуйте еще раз:');
+    return;
+  }
+
+  if (newPassword.length > 50) {
+    await bot.sendMessage(chatId, 'Пароль не должен превышать 50 символов. Попробуйте еще раз:');
+    return;
+  }
+
+  // Update password
+  await storage.updateBotUser(user.id, {
+    password: newPassword,
+    registrationStep: 'none'
+  });
+
+  await bot.sendMessage(chatId, `✅ Пароль успешно изменен!
+
+Новый пароль сохранен в системе.`);
+
+  // Show profile
+  setTimeout(() => showProfile(chatId, user), 1000);
+}
+
+async function requestContact(chatId: number) {
+  const requestText = `📞 Поделиться контактом
+
+Чтобы поделиться вашим номером телефона, нажмите кнопку ниже:`;
+
+  const keyboard = {
+    keyboard: [
+      [{ text: '📞 Поделиться контактом', request_contact: true }]
+    ],
+    one_time_keyboard: true,
+    resize_keyboard: true
+  };
+
+  await bot.sendMessage(chatId, requestText, { reply_markup: keyboard });
+}
+
+// Handle contact sharing
+bot.on('contact', async (msg) => {
+  const chatId = msg.chat.id;
+  const telegramId = msg.from?.id.toString() || '';
+  const contact = msg.contact;
+
+  if (!contact) return;
+
+  try {
+    const user = await storage.getBotUserByTelegramId(telegramId);
+    if (!user) return;
+
+    // Save phone number to user profile
+    await storage.updateBotUser(user.id, {
+      phoneNumber: contact.phone_number
+    });
+
+    await bot.sendMessage(chatId, `✅ Спасибо за предоставление контакта!
+
+📞 Номер: ${contact.phone_number}
+👤 Имя: ${contact.first_name} ${contact.last_name || ''}
+
+Информация сохранена в профиле.`, {
+      reply_markup: { remove_keyboard: true }
+    });
+
+    // Show profile after contact sharing
+    setTimeout(() => showProfile(chatId, user), 1000);
+  } catch (error) {
+    log(`Error handling contact: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при сохранении контакта.');
+  }
+});
 
 export { bot };

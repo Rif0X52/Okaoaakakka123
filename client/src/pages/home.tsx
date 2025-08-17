@@ -144,6 +144,14 @@ export default function Home() {
                           {user.password ? '✅ Установлен' : '❌ Не установлен'}
                         </span>
                       </div>
+                      {user.phoneNumber && (
+                        <div className="text-sm">
+                          <span className="text-gray-500 dark:text-gray-400">Телефон:</span>
+                          <span className="ml-2 font-mono" data-testid={`user-phone-${user.id}`}>
+                            {user.phoneNumber}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -176,6 +184,10 @@ export default function Home() {
                         ? 'Ожидает создания пароля'
                         : user.registrationStep === 'awaiting_password_confirm'
                         ? 'Ожидает подтверждения пароля'
+                        : user.registrationStep === 'changing_nickname'
+                        ? 'Изменяет никнейм'
+                        : user.registrationStep === 'changing_password'
+                        ? 'Изменяет пароль'
                         : 'Начальный этап'}
                     </CardDescription>
                   </CardHeader>
