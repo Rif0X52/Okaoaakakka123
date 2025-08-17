@@ -12,6 +12,7 @@ export interface IStorage {
   getBotUsers(): Promise<BotUser[]>;
   getBotUser(id: string): Promise<BotUser | undefined>;
   getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined>;
+  getBotUsersByTelegramId(telegramId: string): Promise<BotUser[]>;
   getBotUserByNickname(nickname: string): Promise<BotUser | undefined>;
   createBotUser(user: InsertBotUser): Promise<BotUser>;
   updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined>;
@@ -99,6 +100,11 @@ export class FileStorage implements IStorage {
   async getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined> {
     const botUsers = await this.getBotUsers();
     return botUsers.find(user => user.telegramId === telegramId);
+  }
+
+  async getBotUsersByTelegramId(telegramId: string): Promise<BotUser[]> {
+    const botUsers = await this.getBotUsers();
+    return botUsers.filter(user => user.telegramId === telegramId);
   }
 
   async getBotUserByNickname(nickname: string): Promise<BotUser | undefined> {

@@ -11,7 +11,7 @@ export const users = pgTable("users", {
 
 export const botUsers = pgTable("bot_users", {
   id: varchar("id").primaryKey(),
-  telegramId: text("telegram_id").notNull().unique(),
+  telegramId: text("telegram_id").notNull(),
   nickname: text("nickname").notNull().unique(),
   password: text("password"),
   firstName: text("first_name"),

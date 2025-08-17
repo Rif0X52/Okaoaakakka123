@@ -152,10 +152,25 @@ export function setupBot() {
           await startLogin(chatId);
           break;
         case 'register_new':
+          // Check account limit before allowing new registration
+          const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
+          if (userAccounts.length >= 3) {
+            await bot.sendMessage(chatId, 'Вы уже создали максимальное количество аккаунтов (3). Удалите один из существующих аккаунтов, чтобы создать новый.');
+            await showRegistrationChoice(chatId);
+            return;
+          }
           await startNewRegistration(chatId, user.firstName || 'Пользователь');
           await storage.updateBotUser(user.id, { registrationStep: 'awaiting_nickname' });
           break;
+        case 'switch_accounts':
+          await showAccountSwitcher(chatId, telegramId);
+          break;
         default:
+          // Handle account switching
+          if (data.startsWith('switch_to_')) {
+            const accountId = data.replace('switch_to_', '');
+            await switchToAccount(chatId, telegramId, accountId);
+          }
           break;
       }
     } catch (error) {
@@ -168,15 +183,28 @@ export function setupBot() {
 }
 
 async function showRegistrationChoice(chatId: number) {
-  const welcomeText = `Добро пожаловать в наш бот!
+  const telegramId = chatId.toString();
+  const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
+  const registeredCount = userAccounts.filter(acc => acc.isRegistered).length;
+
+  let welcomeText = `Добро пожаловать в наш бот!
 
 Выберите действие:`;
 
+  if (registeredCount >= 3) {
+    welcomeText += `\n\n⚠️ У вас уже есть максимальное количество аккаунтов (3)`;
+  }
+
+  const buttons = [];
+  
+  if (registeredCount < 3) {
+    buttons.push([{ text: 'Создать аккаунт', callback_data: 'register_new' }]);
+  }
+  
+  buttons.push([{ text: 'Войти в аккаунт', callback_data: 'login_account' }]);
+
   const keyboard = {
-    inline_keyboard: [
-      [{ text: 'Создать аккаунт', callback_data: 'register_new' }],
-      [{ text: 'Войти в аккаунт', callback_data: 'login_account' }]
-    ]
+    inline_keyboard: buttons
   };
 
   await bot.sendMessage(chatId, welcomeText, { reply_markup: keyboard });
@@ -275,9 +303,11 @@ async function confirmPassword(chatId: number, user: BotUser) {
     registrationStep: 'awaiting_contact'
   });
 
-  const contactText = `Почти готово!
+  const contactText = `⚠️ ОБЯЗАТЕЛЬНЫЙ ШАГ ⚠️
 
-Для завершения регистрации необходимо поделиться контактом для безопасности.
+Для завершения регистрации НЕОБХОДИМО поделиться контактом для безопасности.
+
+Без предоставления контакта регистрация не будет завершена!
 
 Нажмите кнопку ниже чтобы отправить ваш номер телефона:`;
 
@@ -342,6 +372,7 @@ async function showAdditionalMenu(chatId: number) {
       [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
       [{ text: 'Изменить пароль', callback_data: 'change_password' }],
       [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
+      [{ text: 'Переключиться', callback_data: 'switch_accounts' }],
       [{ text: 'Удалить аккаунт', callback_data: 'delete_account' }],
       [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
     ]
@@ -634,6 +665,68 @@ async function handleLoginPassword(chatId: number, user: BotUser, password: stri
   } catch (error) {
     log(`Error during login: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при входе в аккаунт.');
+  }
+}
+
+// Account switching functions
+async function showAccountSwitcher(chatId: number, telegramId: string) {
+  try {
+    const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
+    const registeredAccounts = userAccounts.filter(acc => acc.isRegistered);
+
+    if (registeredAccounts.length <= 1) {
+      await bot.sendMessage(chatId, 'У вас только один зарегистрированный аккаунт. Создайте дополнительные аккаунты для переключения.');
+      return;
+    }
+
+    const switchText = `Переключение аккаунта
+
+Выберите аккаунт для входа:`;
+
+    const keyboard = {
+      inline_keyboard: [
+        ...registeredAccounts.map(account => [
+          { text: `${account.nickname}`, callback_data: `switch_to_${account.id}` }
+        ]),
+        [{ text: 'Назад', callback_data: 'additional_menu' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, switchText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing account switcher: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при получении списка аккаунтов.');
+  }
+}
+
+async function switchToAccount(chatId: number, telegramId: string, accountId: string) {
+  try {
+    const targetAccount = await storage.getBotUser(accountId);
+    
+    if (!targetAccount || targetAccount.telegramId !== telegramId || !targetAccount.isRegistered) {
+      await bot.sendMessage(chatId, 'Аккаунт не найден или недоступен для переключения.');
+      return;
+    }
+
+    // Update current session to target account
+    const currentUser = await storage.getBotUserByTelegramId(telegramId);
+    if (currentUser) {
+      await storage.updateBotUser(currentUser.id, {
+        nickname: targetAccount.nickname,
+        password: targetAccount.password,
+        phoneNumber: targetAccount.phoneNumber,
+        isRegistered: true,
+        registrationStep: 'none'
+      });
+    }
+
+    await bot.sendMessage(chatId, `Успешное переключение на аккаунт "${targetAccount.nickname}"!`);
+    
+    // Show main menu for switched account
+    setTimeout(() => showMainMenu(chatId, targetAccount.nickname), 1000);
+  } catch (error) {
+    log(`Error switching accounts: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при переключении аккаунта.');
   }
 }
 
