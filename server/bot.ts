@@ -366,19 +366,33 @@ ID: ${user.telegramId}
 }
 
 async function showAdditionalMenu(chatId: number) {
+  const telegramId = chatId.toString();
+  const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
+  const registeredCount = userAccounts.filter(acc => acc.isRegistered).length;
+
   const menuText = `Дополнительные настройки
 
 Выберите что хотите изменить:`;
 
+  const buttons = [
+    [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
+    [{ text: 'Изменить пароль', callback_data: 'change_password' }],
+    [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
+    [{ text: 'Переключиться', callback_data: 'switch_accounts' }]
+  ];
+
+  // Add create account button if user has less than 3 accounts
+  if (registeredCount < 3) {
+    buttons.push([{ text: 'Создать аккаунт', callback_data: 'create_account' }]);
+  }
+
+  buttons.push(
+    [{ text: 'Удалить аккаунт', callback_data: 'delete_account' }],
+    [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
+  );
+
   const keyboard = {
-    inline_keyboard: [
-      [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
-      [{ text: 'Изменить пароль', callback_data: 'change_password' }],
-      [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
-      [{ text: 'Переключиться', callback_data: 'switch_accounts' }],
-      [{ text: 'Удалить аккаунт', callback_data: 'delete_account' }],
-      [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
-    ]
+    inline_keyboard: buttons
   };
 
   await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
