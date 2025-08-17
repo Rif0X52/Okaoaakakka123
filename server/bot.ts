@@ -1904,12 +1904,7 @@ async function handleHamstersTransfer(msg: any) {
     const receiverName = receiverUser.nickname;
     
     await bot.sendMessage(chatId, 
-      `Передача выполнена!\n\n` +
-      `От: ${senderName}\n` +
-      `Кому: ${receiverName}\n` +
-      `Сумма: ${amount} хамяфков\n\n` +
-      `Баланс ${senderName}: ${newSenderBalance} хамяфков\n` +
-      `Баланс ${receiverName}: ${newReceiverBalance} хамяфков`,
+      `${senderName} передал ${amount} хамяфков ${receiverName}`,
       {
         reply_to_message_id: msg.message_id
       }
