@@ -30,10 +30,13 @@ export function setupBot() {
       return;
     }
     
-    const amount = parseInt(match[1]);
+    const amountStr = match[1];
     const nickname = match[2];
     
-    if (isNaN(amount) || amount <= 0) {
+    // Handle large numbers properly
+    const amount = BigInt(amountStr);
+    
+    if (amount <= 0) {
       await bot.sendMessage(chatId, 'Неверная сумма. Используйте: /admin_give_hamsters <сумма> <никнейм>');
       return;
     }
@@ -45,24 +48,25 @@ export function setupBot() {
         return;
       }
       
-      const updatedUser = await storage.addHamsters(user.id, amount);
+      // Set exact balance instead of adding to avoid scientific notation
+      const updatedUser = await storage.updateBotUser(user.id, { hamsters: amountStr });
       if (updatedUser) {
         await bot.sendMessage(chatId, 
-          `Выдано ${amount} хамяфков пользователю ${nickname}.\n` +
+          `Выдано ${amountStr} хамяфков пользователю ${nickname}.\n` +
           `Новый баланс: ${updatedUser.hamsters} хамяфков.`
         );
         
         // Notify user about the bonus
         try {
           await bot.sendMessage(user.telegramId, 
-            `🎉 Вы получили ${amount} хамяфков от администратора!\n` +
+            `🎉 Вы получили ${amountStr} хамяфков от администратора!\n` +
             `Ваш новый баланс: ${updatedUser.hamsters} хамяфков.`
           );
         } catch (error) {
           // Ignore if can't send private message
         }
         
-        log(`Admin gave ${amount} hamsters to ${nickname}`);
+        log(`Admin gave ${amountStr} hamsters to ${nickname}`);
       } else {
         await bot.sendMessage(chatId, 'Произошла ошибка при выдаче хамяфков.');
       }
