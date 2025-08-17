@@ -175,8 +175,8 @@ export function setupBot() {
           break;
         case 'register_new':
           // Check account limit before allowing new registration
-          const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
-          if (userAccounts.length >= 3) {
+          const existingAccounts = await storage.getBotUsersByTelegramId(telegramId);
+          if (existingAccounts.length >= 3) {
             await bot.sendMessage(chatId, 'Вы уже создали максимальное количество аккаунтов (3). Удалите один из существующих аккаунтов, чтобы создать новый.');
             await showRegistrationChoice(chatId);
             return;
