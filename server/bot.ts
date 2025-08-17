@@ -179,7 +179,7 @@ export function setupBot() {
 
       if (!user) return;
 
-      // Handle hamsters transfer in group chats
+      // In group chats, only handle hamsters transfer and balance check
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
         // Check for balance request (just "х")
         if (text.toLowerCase() === 'х') {
@@ -192,10 +192,14 @@ export function setupBot() {
           await handleHamstersTransfer(msg);
           return;
         }
+        
+        // Ignore all other messages in group chats
+        return;
       }
 
-      // Handle menu button clicks (only in private chats)
+      // Only handle bot interactions in private chats
       if (msg.chat.type === 'private') {
+        // Handle menu button clicks (only in private chats)
         if (text === 'Профиль' && user.isRegistered) {
           await showProfile(chatId, user);
           return;
@@ -210,38 +214,41 @@ export function setupBot() {
           await showAdvertiseMenu(chatId, user);
           return;
         }
-      }
 
-      // Handle registration/editing states
-      if (user.registrationStep === 'awaiting_nickname') {
-        await handleNicknameInput(chatId, user, text);
-      } else if (user.registrationStep === 'awaiting_password') {
-        await handlePasswordInput(chatId, user, text);
-      } else if (user.registrationStep === 'awaiting_password_confirm') {
-        await handlePasswordConfirmation(chatId, user, text);
-      } else if (user.registrationStep === 'changing_nickname') {
-        await handleNicknameChange(chatId, user, text);
-      } else if (user.registrationStep === 'changing_password') {
-        await handlePasswordChange(chatId, user, text);
-      } else if (user.registrationStep === 'login_nickname') {
-        await handleLoginNickname(chatId, user, text);
-      } else if (user.registrationStep === 'login_password') {
-        await handleLoginPassword(chatId, user, text);
-      } else if (user.registrationStep === 'creating_ad_channel') {
-        await handleChannelAdInput(chatId, user, text);
-      } else if (user.registrationStep === 'creating_ad_chat') {
-        await handleChatAdInput(chatId, user, text);
-      } else if (user.registrationStep === 'awaiting_ad_price') {
-        await handleAdPriceInput(chatId, user, text);
-      } else if (user.registrationStep === 'awaiting_ad_subscribers') {
-        await handleAdSubscribersInput(chatId, user, text);
-      } else if (user.registrationStep === 'awaiting_contact') {
-        await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
+        // Handle registration/editing states (only in private chats)
+        if (user.registrationStep === 'awaiting_nickname') {
+          await handleNicknameInput(chatId, user, text);
+        } else if (user.registrationStep === 'awaiting_password') {
+          await handlePasswordInput(chatId, user, text);
+        } else if (user.registrationStep === 'awaiting_password_confirm') {
+          await handlePasswordConfirmation(chatId, user, text);
+        } else if (user.registrationStep === 'changing_nickname') {
+          await handleNicknameChange(chatId, user, text);
+        } else if (user.registrationStep === 'changing_password') {
+          await handlePasswordChange(chatId, user, text);
+        } else if (user.registrationStep === 'login_nickname') {
+          await handleLoginNickname(chatId, user, text);
+        } else if (user.registrationStep === 'login_password') {
+          await handleLoginPassword(chatId, user, text);
+        } else if (user.registrationStep === 'creating_ad_channel') {
+          await handleChannelAdInput(chatId, user, text);
+        } else if (user.registrationStep === 'creating_ad_chat') {
+          await handleChatAdInput(chatId, user, text);
+        } else if (user.registrationStep === 'awaiting_ad_price') {
+          await handleAdPriceInput(chatId, user, text);
+        } else if (user.registrationStep === 'awaiting_ad_subscribers') {
+          await handleAdSubscribersInput(chatId, user, text);
+        } else if (user.registrationStep === 'awaiting_contact') {
+          await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
+        }
       }
     } catch (error: any) {
       log(`Error handling message: ${error}`);
       await notifyAdminError('Ошибка при обработке сообщения', error.toString(), telegramId);
-      await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
+      // Only send error messages in private chats
+      if (msg.chat.type === 'private') {
+        await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
+      }
     }
   });
 
