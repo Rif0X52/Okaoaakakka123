@@ -88,20 +88,30 @@ export function setupBot() {
 
       if (!user) return;
 
-      // Handle menu button clicks
-      if (text === 'Профиль' && user.isRegistered) {
-        await showProfile(chatId, user);
-        return;
+      // Handle hamsters transfer in group chats
+      if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
+        if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
+          await handleHamstersTransfer(msg);
+          return;
+        }
       }
-      
-      if (text === 'Зарабатывать' && user.isRegistered) {
-        await showEarnMenu(chatId, user);
-        return;
-      }
-      
-      if (text === 'Рекламировать' && user.isRegistered) {
-        await showAdvertiseMenu(chatId, user);
-        return;
+
+      // Handle menu button clicks (only in private chats)
+      if (msg.chat.type === 'private') {
+        if (text === 'Профиль' && user.isRegistered) {
+          await showProfile(chatId, user);
+          return;
+        }
+        
+        if (text === 'Зарабатывать' && user.isRegistered) {
+          await showEarnMenu(chatId, user);
+          return;
+        }
+        
+        if (text === 'Рекламировать' && user.isRegistered) {
+          await showAdvertiseMenu(chatId, user);
+          return;
+        }
       }
 
       // Handle registration/editing states
@@ -1775,6 +1785,142 @@ ${task.type === 'channel' ? 'Канал' : 'Чат'}: ${task.title}
     log(`Admin notification sent for penalty: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin penalty notification: ${error}`);
+  }
+}
+
+// Hamsters transfer function
+async function handleHamstersTransfer(msg: any) {
+  try {
+    const senderId = msg.from?.id.toString();
+    const receiverId = msg.reply_to_message?.from?.id.toString();
+    const text = msg.text || '';
+    const chatId = msg.chat.id;
+
+    if (!senderId || !receiverId || senderId === receiverId) {
+      return; // Invalid transfer
+    }
+
+    // Parse amount from message (х 100, х100, Х 100, etc.)
+    const amountMatch = text.match(/[хХ]\s*(\d+)/);
+    if (!amountMatch) {
+      return; // Invalid format
+    }
+
+    const amount = parseInt(amountMatch[1]);
+    if (isNaN(amount) || amount <= 0) {
+      await bot.sendMessage(chatId, 'Неверная сумма для передачи.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    if (amount < 10) {
+      await bot.sendMessage(chatId, 'Минимальная сумма для передачи: 10 хамяфков.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Get sender and receiver users
+    const senderUser = await storage.getBotUserByTelegramId(senderId);
+    const receiverUser = await storage.getBotUserByTelegramId(receiverId);
+
+    if (!senderUser || !senderUser.isRegistered) {
+      await bot.sendMessage(chatId, 'Вы не зарегистрированы в боте. Напишите боту в личные сообщения для регистрации.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    if (!receiverUser || !receiverUser.isRegistered) {
+      await bot.sendMessage(chatId, 'Получатель не зарегистрирован в боте.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check sender balance
+    const senderBalance = parseInt(senderUser.hamsters || '0');
+    if (senderBalance < amount) {
+      await bot.sendMessage(chatId, `У вас недостаточно хамяфков. Ваш баланс: ${senderBalance} хамяфков.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Perform transfer
+    const newSenderBalance = senderBalance - amount;
+    const receiverBalance = parseInt(receiverUser.hamsters || '0');
+    const newReceiverBalance = receiverBalance + amount;
+
+    // Update balances
+    await storage.updateBotUser(senderUser.id, { hamsters: newSenderBalance.toString() });
+    await storage.updateBotUser(receiverUser.id, { hamsters: newReceiverBalance.toString() });
+
+    // Send confirmation message
+    const senderName = senderUser.nickname;
+    const receiverName = receiverUser.nickname;
+    
+    await bot.sendMessage(chatId, 
+      `Передача выполнена!\n\n` +
+      `От: ${senderName}\n` +
+      `Кому: ${receiverName}\n` +
+      `Сумма: ${amount} хамяфков\n\n` +
+      `Баланс ${senderName}: ${newSenderBalance} хамяфков\n` +
+      `Баланс ${receiverName}: ${newReceiverBalance} хамяфков`,
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    // Notify sender and receiver in private messages
+    try {
+      await bot.sendMessage(senderUser.telegramId, 
+        `Вы передали ${amount} хамяфков пользователю ${receiverName}.\n` +
+        `Ваш новый баланс: ${newSenderBalance} хамяфков.`
+      );
+    } catch (error) {
+      // Ignore if can't send private message to sender
+    }
+
+    try {
+      await bot.sendMessage(receiverUser.telegramId, 
+        `Вы получили ${amount} хамяфков от пользователя ${senderName}.\n` +
+        `Ваш новый баланс: ${newReceiverBalance} хамяфков.`
+      );
+    } catch (error) {
+      // Ignore if can't send private message to receiver
+    }
+
+    // Notify admin about transfer
+    await notifyAdminTransfer(senderUser, receiverUser, amount, newSenderBalance, newReceiverBalance);
+
+    log(`Hamsters transfer: ${senderName} -> ${receiverName}, amount: ${amount}`);
+  } catch (error: any) {
+    log(`Error handling hamsters transfer: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при передаче хамяфков.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+// Notify admin about hamsters transfer
+async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: number, senderBalance: number, receiverBalance: number) {
+  try {
+    const adminMessage = `Передача хамяфков!
+
+От: ${sender.nickname} (${sender.telegramId})
+Кому: ${receiver.nickname} (${receiver.telegramId})
+Сумма: ${amount} хамяфков
+
+Баланс отправителя: ${senderBalance} хамяфков
+Баланс получателя: ${receiverBalance} хамяфков
+Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
+  } catch (error) {
+    log(`Error sending admin transfer notification: ${error}`);
   }
 }
 
