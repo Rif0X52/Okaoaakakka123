@@ -148,7 +148,27 @@ export function setupBot() {
           await showProfile(chatId, user);
           break;
         case 'create_account':
-          await showRegistrationChoice(chatId);
+          // Check account limit before allowing new registration
+          const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
+          const registeredCount = userAccounts.filter(acc => acc.isRegistered).length;
+          if (registeredCount >= 3) {
+            await bot.sendMessage(chatId, 'Вы уже создали максимальное количество аккаунтов (3). Удалите один из существующих аккаунтов, чтобы создать новый.');
+            await showAdditionalMenu(chatId);
+            return;
+          }
+          
+          // Create a new user for registration
+          const newUser = await storage.createBotUser({
+            telegramId,
+            firstName: user.firstName || '',
+            lastName: user.lastName || '',
+            username: user.username || '',
+            nickname: '',
+            isRegistered: false,
+            registrationStep: 'awaiting_nickname'
+          });
+          
+          await startNewRegistration(chatId, user.firstName || 'Пользователь');
           break;
         case 'login_account':
           await startLogin(chatId);
@@ -351,10 +371,15 @@ async function showMainMenu(chatId: number, nickname: string) {
 }
 
 async function showProfile(chatId: number, user: BotUser) {
+  const telegramId = user.telegramId;
+  const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
+  const registeredAccounts = userAccounts.filter(acc => acc.isRegistered);
+  
   const profileText = `Профиль
 
 ID: ${user.telegramId}
-Никнейм: ${user.nickname}`;
+Текущий никнейм: ${user.nickname}
+Всего аккаунтов: ${registeredAccounts.length}/3`;
 
   const keyboard = {
     inline_keyboard: [
@@ -671,17 +696,10 @@ async function handleLoginPassword(chatId: number, user: BotUser, password: stri
       return;
     }
 
-    // Login successful - update current user with target user data
+    // Reset current user registration step
     await storage.updateBotUser(user.id, {
-      nickname: targetUser.nickname,
-      password: targetUser.password,
-      phoneNumber: targetUser.phoneNumber,
-      isRegistered: true,
       registrationStep: 'none'
     });
-
-    // Delete the target user (avoid duplicates)
-    await storage.deleteBotUser(targetUser.id);
 
     await bot.sendMessage(chatId, `Успешный вход в аккаунт!
 
@@ -735,19 +753,7 @@ async function switchToAccount(chatId: number, telegramId: string, accountId: st
       return;
     }
 
-    // Update current session to target account
-    const currentUser = await storage.getBotUserByTelegramId(telegramId);
-    if (currentUser) {
-      await storage.updateBotUser(currentUser.id, {
-        nickname: targetAccount.nickname,
-        password: targetAccount.password,
-        phoneNumber: targetAccount.phoneNumber,
-        isRegistered: true,
-        registrationStep: 'none'
-      });
-    }
-
-    await bot.sendMessage(chatId, `Успешное переключение на аккаунт "${targetAccount.nickname}"!`);
+    await bot.sendMessage(chatId, `Переключение на аккаунт "${targetAccount.nickname}"!`);
     
     // Show main menu for switched account
     setTimeout(() => showMainMenu(chatId, targetAccount.nickname), 1000);
