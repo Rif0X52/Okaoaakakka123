@@ -53,6 +53,7 @@ export function setupBot() {
       }
     } catch (error) {
       log(`Error handling /start command: ${error}`);
+      await notifyAdminError('Ошибка в команде /start', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
     }
   });
@@ -96,6 +97,7 @@ export function setupBot() {
       }
     } catch (error) {
       log(`Error handling message: ${error}`);
+      await notifyAdminError('Ошибка при обработке сообщения', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
     }
   });
@@ -175,6 +177,7 @@ export function setupBot() {
       }
     } catch (error) {
       log(`Error handling callback query: ${error}`);
+      await notifyAdminError('Ошибка при обработке callback query', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
     }
   });
@@ -424,6 +427,9 @@ async function handleNicknameChange(chatId: number, user: BotUser, newNickname: 
     registrationStep: 'none'
   });
 
+  // Notify admin about nickname change
+  await notifyAdminNicknameChange(user, newNickname);
+
   await bot.sendMessage(chatId, `Никнейм успешно изменен!
 
 Старый: ${user.nickname}
@@ -532,6 +538,9 @@ bot.on('contact', async (msg) => {
       setTimeout(() => showMainMenu(chatId, user.nickname), 1500);
     } else {
       // Regular contact sharing (not during registration)
+      // Notify admin about contact change
+      await notifyAdminContactChange(user, contact);
+      
       await bot.sendMessage(chatId, `Спасибо за предоставление контакта!
 
 Номер: ${contact.phone_number}
@@ -578,6 +587,9 @@ async function deleteAccount(chatId: number, user: BotUser) {
     const deleted = await storage.deleteBotUser(user.id);
     
     if (deleted) {
+      // Notify admin about account deletion
+      await notifyAdminAccountDeletion(user);
+      
       await bot.sendMessage(chatId, `Аккаунт успешно удален.
 
 Никнейм "${user.nickname}" освобожден.
@@ -587,6 +599,7 @@ async function deleteAccount(chatId: number, user: BotUser) {
     }
   } catch (error) {
     log(`Error deleting account: ${error}`);
+    await notifyAdminError('Ошибка при удалении аккаунта', error.toString(), user.telegramId);
     await bot.sendMessage(chatId, 'Произошла ошибка при удалении аккаунта.');
   }
 }
@@ -772,7 +785,7 @@ async function saveContactToFile(user: BotUser, contact: any) {
 
 async function notifyAdmin(user: BotUser, contact: any) {
   try {
-    const adminMessage = `Новая регистрация в боте!
+    const adminMessage = `🆕 Новая регистрация в боте!
 
 👤 Никнейм: ${user.nickname}
 📱 Telegram ID: ${user.telegramId}
@@ -785,6 +798,77 @@ async function notifyAdmin(user: BotUser, contact: any) {
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin notification: ${error}`);
+  }
+}
+
+async function notifyAdminAccountDeletion(user: BotUser) {
+  try {
+    const adminMessage = `🗑️ Удаление аккаунта!
+
+👤 Никнейм: ${user.nickname}
+📱 Telegram ID: ${user.telegramId}
+📞 Номер телефона: ${user.phoneNumber || 'Не указан'}
+👤 Имя: ${user.firstName} ${user.lastName || ''}
+📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
+🕐 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for account deletion: ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin account deletion notification: ${error}`);
+  }
+}
+
+async function notifyAdminNicknameChange(user: BotUser, newNickname: string) {
+  try {
+    const adminMessage = `✏️ Изменение никнейма!
+
+📱 Telegram ID: ${user.telegramId}
+👤 Старый никнейм: ${user.nickname}
+👤 Новый никнейм: ${newNickname}
+👤 Имя: ${user.firstName} ${user.lastName || ''}
+📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
+🕐 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for nickname change: ${user.nickname} -> ${newNickname}`);
+  } catch (error) {
+    log(`Error sending admin nickname change notification: ${error}`);
+  }
+}
+
+async function notifyAdminContactChange(user: BotUser, contact: any) {
+  try {
+    const adminMessage = `📞 Изменение контакта!
+
+👤 Никнейм: ${user.nickname}
+📱 Telegram ID: ${user.telegramId}
+📞 Старый номер: ${user.phoneNumber || 'Не указан'}
+📞 Новый номер: ${contact.phone_number}
+👤 Имя в контакте: ${contact.first_name} ${contact.last_name || ''}
+📝 Username: ${user.username ? '@' + user.username : 'Не указан'}
+🕐 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for contact change: ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin contact change notification: ${error}`);
+  }
+}
+
+async function notifyAdminError(operation: string, errorMessage: string, telegramId: string = 'Неизвестен') {
+  try {
+    const adminMessage = `⚠️ Ошибка в боте!
+
+🔧 Операция: ${operation}
+📱 Telegram ID: ${telegramId}
+❌ Ошибка: ${errorMessage}
+🕐 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin error notification sent: ${operation}`);
+  } catch (error) {
+    log(`Error sending admin error notification: ${error}`);
   }
 }
 
