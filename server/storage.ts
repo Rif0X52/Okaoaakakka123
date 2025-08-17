@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription } from "@shared/schema";
+import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription, type PenaltyCheck, type InsertPenaltyCheck } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
@@ -34,6 +34,11 @@ export interface IStorage {
   getAdSubscription(userId: string, taskId: string): Promise<AdSubscription | null>;
   updateAdSubscription(id: string, updates: Partial<AdSubscription>): Promise<AdSubscription | null>;
   getUserAdSubscriptions(userId: string): Promise<AdSubscription[]>;
+
+  // Penalty check methods
+  createPenaltyCheck(penaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck>;
+  getPendingPenaltyChecks(): Promise<PenaltyCheck[]>;
+  updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null>;
 }
 
 export class FileStorage implements IStorage {
@@ -42,6 +47,7 @@ export class FileStorage implements IStorage {
   private botUsersFile: string;
   private adTasksFile: string;
   private adSubscriptionsFile: string;
+  private penaltyChecksFile: string;
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -49,6 +55,7 @@ export class FileStorage implements IStorage {
     this.botUsersFile = join(this.dataDir, 'bot_users.json');
     this.adTasksFile = join(this.dataDir, 'ad_tasks.json');
     this.adSubscriptionsFile = join(this.dataDir, 'ad_subscriptions.json');
+    this.penaltyChecksFile = join(this.dataDir, 'penalty_checks.json');
     this.ensureDataDirectory();
   }
 
@@ -108,6 +115,14 @@ export class FileStorage implements IStorage {
 
   private async saveAdSubscriptions(adSubscriptions: AdSubscription[]): Promise<void> {
     await this.writeJsonFile(this.adSubscriptionsFile, adSubscriptions);
+  }
+
+  private async getPenaltyChecks(): Promise<PenaltyCheck[]> {
+    return await this.readJsonFile(this.penaltyChecksFile, []);
+  }
+
+  private async savePenaltyChecks(penaltyChecks: PenaltyCheck[]): Promise<void> {
+    await this.writeJsonFile(this.penaltyChecksFile, penaltyChecks);
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -312,6 +327,38 @@ export class FileStorage implements IStorage {
   async getUserAdSubscriptions(userId: string): Promise<AdSubscription[]> {
     const adSubscriptions = await this.getAdSubscriptions();
     return adSubscriptions.filter(sub => sub.userId === userId);
+  }
+
+  async createPenaltyCheck(insertPenaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck> {
+    const penaltyChecks = await this.getPenaltyChecks();
+    const id = randomUUID();
+    const penaltyCheck: PenaltyCheck = {
+      ...insertPenaltyCheck,
+      id,
+      createdAt: new Date().toISOString()
+    };
+    penaltyChecks.push(penaltyCheck);
+    await this.savePenaltyChecks(penaltyChecks);
+    return penaltyCheck;
+  }
+
+  async getPendingPenaltyChecks(): Promise<PenaltyCheck[]> {
+    const penaltyChecks = await this.getPenaltyChecks();
+    return penaltyChecks.filter(check => !check.checked);
+  }
+
+  async updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null> {
+    const penaltyChecks = await this.getPenaltyChecks();
+    const checkIndex = penaltyChecks.findIndex(check => check.id === id);
+
+    if (checkIndex === -1) {
+      return null;
+    }
+
+    const updatedCheck: PenaltyCheck = { ...penaltyChecks[checkIndex], ...updates };
+    penaltyChecks[checkIndex] = updatedCheck;
+    await this.savePenaltyChecks(penaltyChecks);
+    return updatedCheck;
   }
 }
 

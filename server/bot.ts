@@ -1190,9 +1190,8 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       return;
     }
 
-    // Simulate subscription check (in real implementation, you would check via Telegram API)
-    // For now, we'll assume the subscription is valid
-    const isSubscribed = true; // This would be replaced with actual check
+    // Real subscription check via Telegram API
+    const isSubscribed = await checkRealSubscription(user.telegramId, task.link);
 
     if (isSubscribed) {
       // Update subscription record
@@ -1215,6 +1214,9 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         isActive: newRemainingAmount > 0
       });
 
+      // Schedule unsubscribe check in 7 days
+      await scheduleUnsubscribeCheck(user.id, taskId, rewardAmount);
+
       // Notify task creator
       const taskCreator = await storage.getBotUser(task.creatorId);
       if (taskCreator) {
@@ -1228,8 +1230,9 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
 
       await bot.sendMessage(chatId, 
         `Поздравляем!\n\n` +
-        `Подписка подтверждена\n` +
+        `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано ${rewardAmount * 2} хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1237,7 +1240,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       setTimeout(() => showEarnMenu(chatId, user), 2000);
     } else {
       await bot.sendMessage(chatId, 
-        `Подписка не найдена\n\n` +
+        `❌ Подписка не найдена\n\n` +
         `Пожалуйста, убедитесь что вы:\n` +
         `1. Перешли по ссылке\n` +
         `2. Подписались на ${task.type === 'channel' ? 'канал' : 'чат'}\n` +
@@ -1658,5 +1661,124 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
     log(`Error sending admin ad notification: ${error}`);
   }
 }
+
+// Real subscription check function
+async function checkRealSubscription(telegramId: string, link: string): Promise<boolean> {
+  try {
+    // Extract channel/chat username from link
+    let chatUsername = link;
+    if (chatUsername.includes('t.me/')) {
+      chatUsername = '@' + chatUsername.split('t.me/')[1];
+    }
+
+    // Check if user is member of the channel/chat
+    const chatMember = await bot.getChatMember(chatUsername, parseInt(telegramId));
+    
+    // User is subscribed if they are member, administrator, or creator
+    return ['member', 'administrator', 'creator'].includes(chatMember.status);
+  } catch (error: any) {
+    log(`Error checking real subscription: ${error}`);
+    return false; // If we can't check, assume not subscribed
+  }
+}
+
+// Schedule unsubscribe check in 7 days
+async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAmount: number) {
+  // Store penalty check data
+  const penaltyCheck = {
+    userId,
+    taskId,
+    rewardAmount,
+    checkDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
+    penaltyAmount: rewardAmount * 2, // Double the reward as penalty
+    checked: false
+  };
+
+  // Save to storage
+  await storage.createPenaltyCheck(penaltyCheck);
+  
+  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days`);
+}
+
+// Function to check all pending penalties (should be called periodically)
+async function checkPendingPenalties() {
+  try {
+    const pendingChecks = await storage.getPendingPenaltyChecks();
+    const now = new Date();
+    
+    for (const check of pendingChecks) {
+      const checkDate = new Date(check.checkDate);
+      
+      // If 7 days have passed, check subscription
+      if (now >= checkDate) {
+        const user = await storage.getBotUser(check.userId);
+        const task = await storage.getAdTask(check.taskId);
+        
+        if (!user || !task) {
+          // Mark as checked if user/task not found
+          await storage.updatePenaltyCheck(check.id, { checked: true });
+          continue;
+        }
+        
+        // Check if user is still subscribed
+        const isStillSubscribed = await checkRealSubscription(user.telegramId, task.link);
+        
+        if (!isStillSubscribed) {
+          // User unsubscribed - apply penalty
+          const currentHamsters = parseInt(user.hamsters || '0');
+          const newBalance = Math.max(0, currentHamsters - check.penaltyAmount);
+          
+          await storage.updateBotUser(user.id, {
+            hamsters: newBalance.toString()
+          });
+          
+          // Notify user about penalty
+          await bot.sendMessage(user.telegramId, 
+            `⚠️ ШТРАФ ПРИМЕНЕН ⚠️\n\n` +
+            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n` +
+            `Штраф: ${check.penaltyAmount} хамяфков\n` +
+            `Ваш баланс: ${newBalance} хамяфков\n\n` +
+            `В следующий раз не отписывайтесь в течение 7 дней после получения награды!`
+          );
+          
+          // Notify admin about penalty
+          await notifyAdminPenaltyApplied(user, task, check.penaltyAmount, newBalance);
+          
+          log(`Penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
+        } else {
+          // User is still subscribed - no penalty
+          log(`User ${user.nickname} is still subscribed, no penalty applied`);
+        }
+        
+        // Mark check as completed
+        await storage.updatePenaltyCheck(check.id, { checked: true });
+      }
+    }
+  } catch (error) {
+    log(`Error checking pending penalties: ${error}`);
+  }
+}
+
+// Notify admin about applied penalty
+async function notifyAdminPenaltyApplied(user: BotUser, task: AdTask, penaltyAmount: number, newBalance: number) {
+  try {
+    const adminMessage = `Штраф применен!
+
+Пользователь: ${user.nickname} (${user.telegramId})
+${task.type === 'channel' ? 'Канал' : 'Чат'}: ${task.title}
+Ссылка: ${task.link}
+Размер штрафа: ${penaltyAmount} хамяфков
+Новый баланс: ${newBalance} хамяфков
+Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for penalty: ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin penalty notification: ${error}`);
+  }
+}
+
+// Start penalty checking (run every hour)
+setInterval(checkPendingPenalties, 60 * 60 * 1000); // Check every hour
 
 export { bot };

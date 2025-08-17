@@ -49,6 +49,17 @@ export const adSubscriptions = pgTable("ad_subscriptions", {
   subscribedAt: text("subscribed_at"), // Subscription timestamp
 });
 
+export const penaltyChecks = pgTable("penalty_checks", {
+  id: varchar("id").primaryKey(),
+  userId: text("user_id").notNull(), // User to check
+  taskId: text("task_id").notNull(), // Task they subscribed to
+  rewardAmount: text("reward_amount").notNull(), // Original reward amount
+  penaltyAmount: text("penalty_amount").notNull(), // Penalty amount (usually 2x reward)
+  checkDate: text("check_date").notNull(), // When to check (7 days after subscription)
+  checked: boolean("checked").default(false), // Whether check was completed
+  createdAt: text("created_at").notNull(), // When penalty check was created
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -66,6 +77,10 @@ export const insertAdSubscriptionSchema = createInsertSchema(adSubscriptions).om
   id: true,
 });
 
+export const insertPenaltyCheckSchema = createInsertSchema(penaltyChecks).omit({
+  id: true,
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type BotUser = typeof botUsers.$inferSelect;
@@ -74,3 +89,5 @@ export type AdTask = typeof adTasks.$inferSelect;
 export type InsertAdTask = z.infer<typeof insertAdTaskSchema>;
 export type AdSubscription = typeof adSubscriptions.$inferSelect;
 export type InsertAdSubscription = z.infer<typeof insertAdSubscriptionSchema>;
+export type PenaltyCheck = typeof penaltyChecks.$inferSelect;
+export type InsertPenaltyCheck = z.infer<typeof insertPenaltyCheckSchema>;
