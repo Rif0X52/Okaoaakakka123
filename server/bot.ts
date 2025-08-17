@@ -19,6 +19,93 @@ const bot = new TelegramBot(BOT_TOKEN, { polling: true });
 export function setupBot() {
   log('Setting up Telegram bot...');
 
+  // Handle admin commands
+  bot.onText(/\/admin_give_hamsters (\d+) (.+)/, async (msg, match) => {
+    const chatId = msg.chat.id;
+    const adminId = msg.from?.id.toString() || '';
+    
+    // Check if user is admin
+    if (adminId !== ADMIN_ID) {
+      await bot.sendMessage(chatId, 'У вас нет прав для выполнения этой команды.');
+      return;
+    }
+    
+    const amount = parseInt(match[1]);
+    const nickname = match[2];
+    
+    if (isNaN(amount) || amount <= 0) {
+      await bot.sendMessage(chatId, 'Неверная сумма. Используйте: /admin_give_hamsters <сумма> <никнейм>');
+      return;
+    }
+    
+    try {
+      const user = await storage.getBotUserByNickname(nickname);
+      if (!user) {
+        await bot.sendMessage(chatId, `Пользователь с никнеймом "${nickname}" не найден.`);
+        return;
+      }
+      
+      const updatedUser = await storage.addHamsters(user.id, amount);
+      if (updatedUser) {
+        await bot.sendMessage(chatId, 
+          `Выдано ${amount} хамяфков пользователю ${nickname}.\n` +
+          `Новый баланс: ${updatedUser.hamsters} хамяфков.`
+        );
+        
+        // Notify user about the bonus
+        try {
+          await bot.sendMessage(user.telegramId, 
+            `🎉 Вы получили ${amount} хамяфков от администратора!\n` +
+            `Ваш новый баланс: ${updatedUser.hamsters} хамяфков.`
+          );
+        } catch (error) {
+          // Ignore if can't send private message
+        }
+        
+        log(`Admin gave ${amount} hamsters to ${nickname}`);
+      } else {
+        await bot.sendMessage(chatId, 'Произошла ошибка при выдаче хамяфков.');
+      }
+    } catch (error) {
+      log(`Error in admin give hamsters: ${error}`);
+      await bot.sendMessage(chatId, 'Произошла ошибка при выполнении команды.');
+    }
+  });
+
+  // Handle admin balance check
+  bot.onText(/\/admin_balance (.+)/, async (msg, match) => {
+    const chatId = msg.chat.id;
+    const adminId = msg.from?.id.toString() || '';
+    
+    // Check if user is admin
+    if (adminId !== ADMIN_ID) {
+      await bot.sendMessage(chatId, 'У вас нет прав для выполнения этой команды.');
+      return;
+    }
+    
+    const nickname = match[1];
+    
+    try {
+      const user = await storage.getBotUserByNickname(nickname);
+      if (!user) {
+        await bot.sendMessage(chatId, `Пользователь с никнеймом "${nickname}" не найден.`);
+        return;
+      }
+      
+      await bot.sendMessage(chatId, 
+        `Баланс пользователя ${nickname}:\n` +
+        `${user.hamsters} хамяфков\n` +
+        `ID: ${user.telegramId}\n` +
+        `Зарегистрирован: ${user.isRegistered ? 'Да' : 'Нет'}`
+      );
+      
+      log(`Admin checked balance for ${nickname}: ${user.hamsters} hamsters`);
+    } catch (error) {
+      log(`Error in admin balance check: ${error}`);
+      await bot.sendMessage(chatId, 'Произошла ошибка при выполнении команды.');
+    }
+  });
+
   // Handle /start command
   bot.onText(/\/start(.*)/, async (msg, match) => {
     const chatId = msg.chat.id;
