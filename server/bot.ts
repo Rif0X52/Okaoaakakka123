@@ -1,7 +1,7 @@
 import TelegramBot from 'node-telegram-bot-api';
 import { storage } from './storage';
 import { log } from './vite';
-import type { BotUser } from '@shared/schema';
+import type { BotUser, AdTask } from '@shared/schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 
@@ -68,7 +68,7 @@ export function setupBot() {
         // Show registration choice
         await showRegistrationChoice(chatId);
       }
-    } catch (error) {
+    } catch (error: any) {
       log(`Error handling /start command: ${error}`);
       await notifyAdminError('Ошибка в команде /start', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
@@ -130,7 +130,7 @@ export function setupBot() {
       } else if (user.registrationStep === 'awaiting_contact') {
         await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
       }
-    } catch (error) {
+    } catch (error: any) {
       log(`Error handling message: ${error}`);
       await notifyAdminError('Ошибка при обработке сообщения', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
@@ -208,6 +208,9 @@ export function setupBot() {
         case 'advertise_chat':
           await startChatAd(chatId, user);
           break;
+        case 'check_admin_rights':
+          await checkAdminRights(chatId, user);
+          break;
         case 'confirm_ad':
           await confirmAdCreation(chatId, user);
           break;
@@ -255,7 +258,7 @@ export function setupBot() {
           }
           break;
       }
-    } catch (error) {
+    } catch (error: any) {
       log(`Error handling callback query: ${error}`);
       await notifyAdminError('Ошибка при обработке callback query', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
@@ -717,7 +720,7 @@ async function deleteAccount(chatId: number, user: BotUser) {
     } else {
       await bot.sendMessage(chatId, 'Произошла ошибка при удалении аккаунта.');
     }
-  } catch (error) {
+  } catch (error: any) {
     log(`Error deleting account: ${error}`);
     await notifyAdminError('Ошибка при удалении аккаунта', error.toString(), user.telegramId);
     await bot.sendMessage(chatId, 'Произошла ошибка при удалении аккаунта.');
@@ -1049,7 +1052,7 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 
     const buttons = [];
     for (const task of availableTasks.slice(0, 10)) { // Show max 10 tasks
-      const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot);
+      const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot || '0');
       if (remainingSubscribers <= 0) continue; // Skip completed tasks
       
       earnText += `${task.title}\n`;
@@ -1181,7 +1184,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
     }
 
     // Check if task still has budget
-    const rewardAmount = parseInt(task.rewardPerSubscriber);
+    const rewardAmount = parseInt(task.rewardPerSubscriber || '600');
     if (parseInt(task.remainingAmount) < rewardAmount) {
       await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
       return;
@@ -1203,7 +1206,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       await storage.addHamsters(user.id, rewardAmount);
 
       // Update task statistics
-      const newSubscribersGot = parseInt(task.subscribersGot) + 1;
+      const newSubscribersGot = parseInt(task.subscribersGot || '0') + 1;
       const newRemainingAmount = parseInt(task.remainingAmount) - rewardAmount;
       
       await storage.updateAdTask(taskId, {
@@ -1312,13 +1315,29 @@ async function handleChannelAdInput(chatId: number, user: BotUser, link: string)
   // Store channel info temporarily
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({ type: 'channel', link }),
-    registrationStep: 'awaiting_ad_price'
+    registrationStep: 'checking_admin_rights'
   });
 
   await bot.sendMessage(chatId, 
     `Канал: ${link}\n\n` +
-    `Введите цену за одного подписчика (от 600 до 2000 хамяфек):\n\n` +
-    `Ваш баланс: ${user.hamsters} хамяфек`
+    `ВАЖНО: Добавьте бота как администратора в ваш канал с правами на просмотр участников.\n\n` +
+    `Инструкция:\n` +
+    `1. Зайдите в ваш канал ${link}\n` +
+    `2. Нажмите на название канала сверху\n` +
+    `3. Выберите "Управление каналом"\n` +
+    `4. Нажмите "Администраторы"\n` +
+    `5. Нажмите "Добавить администратора"\n` +
+    `6. Найдите этого бота и добавьте его\n` +
+    `7. Дайте право "Просмотр участников"\n\n` +
+    `После добавления бота нажмите кнопку ниже:`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: 'Проверить права администратора', callback_data: 'check_admin_rights' }],
+          [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+        ]
+      }
+    }
   );
 }
 
@@ -1331,14 +1350,100 @@ async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
   // Store chat info temporarily
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({ type: 'chat', link }),
-    registrationStep: 'awaiting_ad_price'
+    registrationStep: 'checking_admin_rights'
   });
 
   await bot.sendMessage(chatId, 
     `Чат: ${link}\n\n` +
-    `Введите цену за одного подписчика (от 600 до 2000 хамяфек):\n\n` +
-    `Ваш баланс: ${user.hamsters} хамяфек`
+    `ВАЖНО: Добавьте бота как администратора в ваш чат с правами на просмотр участников.\n\n` +
+    `Инструкция:\n` +
+    `1. Зайдите в ваш чат ${link}\n` +
+    `2. Нажмите на название чата сверху\n` +
+    `3. Выберите "Управление группой"\n` +
+    `4. Нажмите "Администраторы"\n` +
+    `5. Нажмите "Добавить администратора"\n` +
+    `6. Найдите этого бота и добавьте его\n` +
+    `7. Дайте право "Просмотр участников"\n\n` +
+    `После добавления бота нажмите кнопку ниже:`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: 'Проверить права администратора', callback_data: 'check_admin_rights' }],
+          [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+        ]
+      }
+    }
   );
+}
+
+async function checkAdminRights(chatId: number, user: BotUser) {
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.link) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Extract channel/chat username from link
+    let chatUsername = adInfo.link;
+    if (chatUsername.includes('t.me/')) {
+      chatUsername = '@' + chatUsername.split('t.me/')[1];
+    }
+
+    try {
+      // Check if bot is admin in the channel/chat
+      const botInfo = await bot.getMe();
+      const botMember = await bot.getChatMember(chatUsername, botInfo.id);
+      
+      if (botMember.status === 'administrator') {
+        // Bot is admin, proceed to price setting
+        await storage.updateBotUser(user.id, {
+          registrationStep: 'awaiting_ad_price'
+        });
+
+        const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+        
+        await bot.sendMessage(chatId, 
+          `✅ Права администратора подтверждены!\n\n` +
+          `${typeText}: ${adInfo.link}\n\n` +
+          `Теперь установите цену за одного подписчика (от 600 до 2000 хамяфек):\n\n` +
+          `Ваш баланс: ${user.hamsters} хамяфек`
+        );
+      } else {
+        throw new Error('Bot is not admin');
+      }
+    } catch (error: any) {
+      // Bot is not admin or channel/chat not found
+      const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+      
+      await bot.sendMessage(chatId, 
+        `❌ Бот не является администратором в вашем ${typeText}.\n\n` +
+        `Возможные причины:\n` +
+        `• Бот не добавлен как администратор\n` +
+        `• У бота нет необходимых прав\n` +
+        `• ${typeText} недоступен или приватный\n\n` +
+        `Пожалуйста, убедитесь, что:\n` +
+        `1. Бот добавлен как администратор\n` +
+        `2. У него есть права на просмотр участников\n` +
+        `3. ${typeText} доступен для бота\n\n` +
+        `После исправления нажмите кнопку еще раз.`,
+        {
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: 'Проверить права администратора', callback_data: 'check_admin_rights' }],
+              [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+            ]
+          }
+        }
+      );
+    }
+  } catch (error: any) {
+    log(`Error checking admin rights: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при проверке прав администратора.');
+    await showAdvertiseMenu(chatId, user);
+  }
 }
 
 async function handleAdPriceInput(chatId: number, user: BotUser, priceText: string) {
@@ -1408,7 +1513,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribe
 
     // Calculate total amount
     const totalAmount = adInfo.price * subscribers;
-    const userHamsters = parseInt(user.hamsters);
+    const userHamsters = parseInt(user.hamsters || '0');
     
     if (totalAmount > userHamsters) {
       await bot.sendMessage(chatId, 
@@ -1467,7 +1572,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
     }
 
     // Deduct hamsters from user balance
-    const userHamsters = parseInt(user.hamsters);
+    const userHamsters = parseInt(user.hamsters || '0');
     const newBalance = userHamsters - adInfo.totalAmount;
     
     await storage.updateBotUser(user.id, {

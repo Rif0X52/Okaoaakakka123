@@ -19,7 +19,7 @@ export const botUsers = pgTable("bot_users", {
   username: text("username"),
   phoneNumber: text("phone_number"),
   isRegistered: boolean("is_registered").default(false),
-  registrationStep: text("registration_step").default("none"), // none, awaiting_nickname, awaiting_password, awaiting_password_confirm, awaiting_contact, changing_nickname, changing_password, login_nickname, login_password, creating_ad_channel, creating_ad_chat, awaiting_ad_amount
+  registrationStep: text("registration_step").default("none"), // none, awaiting_nickname, awaiting_password, awaiting_password_confirm, awaiting_contact, changing_nickname, changing_password, login_nickname, login_password, creating_ad_channel, creating_ad_chat, checking_admin_rights, awaiting_ad_price, awaiting_ad_subscribers
   hamsters: text("hamsters").default("0"), // Currency amount as string to handle large numbers
   referredBy: text("referred_by"), // ID of user who referred this user
   referralCode: text("referral_code").unique(), // Unique referral code for this user
