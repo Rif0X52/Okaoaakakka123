@@ -83,6 +83,7 @@ export interface IStorage {
   getReactionProof(id: string): Promise<any | null>;
   updateReactionProof(id: string, updates: any): Promise<any | null>;
   hasReactionProofForUser(userId: string, taskId: string): Promise<boolean>;
+  getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any>;
 }
 
 export class FileStorage implements IStorage {
@@ -666,7 +667,7 @@ export class FileStorage implements IStorage {
       id,
       createdAt: task.createdAt || new Date().toISOString()
     };
-    
+
     // Store reaction tasks as ad tasks with special type
     const adTask: AdTask = {
       id,
@@ -684,7 +685,7 @@ export class FileStorage implements IStorage {
       messageId: task.messageId || null,
       postMessage: task.messageLink || null
     };
-    
+
     this.adTasks.push(adTask);
     await this.saveAdTasks(this.adTasks);
     return reactionTask;
@@ -693,7 +694,7 @@ export class FileStorage implements IStorage {
   async getReactionTask(id: string): Promise<any | null> {
     const task = this.adTasks.find(task => task.id === id && task.type === 'reaction');
     if (!task) return null;
-    
+
     return {
       id: task.id,
       creatorId: task.creatorId,
@@ -721,7 +722,7 @@ export class FileStorage implements IStorage {
 
     this.adTasks[taskIndex] = updatedAdTask;
     await this.saveAdTasks(this.adTasks);
-    
+
     return this.getReactionTask(id);
   }
 
@@ -758,7 +759,7 @@ export class FileStorage implements IStorage {
       id,
       createdAt: proof.createdAt || new Date().toISOString()
     };
-    
+
     // Store as reaction submission
     const submission: ReactionSubmission = {
       id,
@@ -771,7 +772,7 @@ export class FileStorage implements IStorage {
       appealedAt: null,
       reviewNote: null
     };
-    
+
     this.reactionSubmissions.push(submission);
     await this.saveReactionSubmissions(this.reactionSubmissions);
     return reactionProof;
@@ -780,7 +781,7 @@ export class FileStorage implements IStorage {
   async getReactionProof(id: string): Promise<any | null> {
     const submission = this.reactionSubmissions.find(sub => sub.id === id);
     if (!submission) return null;
-    
+
     return {
       id: submission.id,
       taskId: submission.taskId,
@@ -803,12 +804,27 @@ export class FileStorage implements IStorage {
 
     this.reactionSubmissions[subIndex] = updatedSub;
     await this.saveReactionSubmissions(this.reactionSubmissions);
-    
+
     return this.getReactionProof(id);
   }
 
   async hasReactionProofForUser(userId: string, taskId: string): Promise<boolean> {
-    return this.reactionSubmissions.some(sub => sub.userId === userId && sub.taskId === taskId);
+    const submission = this.reactionSubmissions.find(sub => sub.userId === userId && sub.taskId === taskId);
+    return !!submission;
+  }
+
+  async getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any> {
+    const submission = this.reactionSubmissions.find(sub => sub.userId === userId && sub.taskId === taskId);
+    if (!submission) return null;
+
+    return {
+      id: submission.id,
+      taskId: submission.taskId,
+      userId: submission.userId,
+      proofPhotoId: submission.proofImageUrl,
+      status: submission.status,
+      createdAt: submission.submittedAt
+    };
   }
 
   // Auto-compensation methods
@@ -820,7 +836,7 @@ export class FileStorage implements IStorage {
       processed: compensation.processed || false,
       createdAt: compensation.createdAt || new Date().toISOString()
     };
-    
+
     // Store in web messages for now (we can create a separate file if needed)
     this.webMessages.push(autoCompensation);
     await this.saveWebMessages(this.webMessages);

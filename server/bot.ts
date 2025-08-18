@@ -450,6 +450,8 @@ export function setupBot() {
           await handleReactionProofInput(chatId, user, msg);
         } else if (user.registrationStep === 'awaiting_reaction_photo') {
           await handleReactionPhotoInput(chatId, user, msg);
+        } else if (user.registrationStep && user.registrationStep.startsWith('awaiting_reaction_proof_')) {
+          await handleReactionProofInput(chatId, user, msg);
         }
       }
     } catch (error: any) {
@@ -683,6 +685,11 @@ export function setupBot() {
           else if (data.startsWith('admin_reject_appeal_')) {
             const proofId = data.replace('admin_reject_appeal_', '');
             await adminRejectAppeal(chatId, proofId);
+          }
+          // Handle viewing reaction photo
+          else if (data.startsWith('view_reaction_photo_')) {
+            const taskId = data.replace('view_reaction_photo_', '');
+            await viewReactionPhoto(chatId, user, taskId);
           }
 
           break;
@@ -2187,14 +2194,19 @@ async function handleReactionPhotoInput(chatId: number, user: BotUser, msg: any)
   const adInfo = JSON.parse(user.password || '{}');
   const photoFileId = msg.photo[msg.photo.length - 1].file_id;
 
+  // Send the photo back for confirmation
+  await bot.sendPhoto(chatId, photoFileId, {
+    caption: 'Фото получено! Это фото будет использоваться для задания на реакцию.'
+  });
+
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({ ...adInfo, photoFileId }),
     registrationStep: 'awaiting_reaction_price'
   });
 
-  await bot.sendMessage(chatId, `Фото получено!
+  await bot.sendMessage(chatId, `✅ Фото сохранено!
 
-Укажите цену за реакцию (от 600 до 1500 хамяфков):`);
+Теперь укажите цену за реакцию (от 600 до 1500 хамяфков):`);
 }
 
 
@@ -2331,6 +2343,37 @@ async function confirmReactionAd(chatId: number, user: BotUser) {
   }
 }
 
+async function viewReactionPhoto(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getReactionTask(taskId);
+    if (!task || !task.photoFileId) {
+      await bot.sendMessage(chatId, 'Фото для этого задания не найдено.');
+      return;
+    }
+
+    const photoText = `📷 Фото для реакции
+
+Поставьте реакцию на это фото и сделайте скриншот!
+
+Награда: ${task.pricePerReaction} хамяфков`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: `📸 Отправить скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${taskId}` }],
+        [{ text: '↩️ Назад к заданиям', callback_data: 'earn_reactions' }]
+      ]
+    };
+
+    await bot.sendPhoto(chatId, task.photoFileId, {
+      caption: photoText,
+      reply_markup: keyboard
+    });
+  } catch (error) {
+    log(`Error in viewReactionPhoto: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке фото.');
+  }
+}
+
 async function uploadReactionProof(chatId: number, user: BotUser, taskId: string) {
   try {
     const task = await storage.getReactionTask(taskId);
@@ -2343,20 +2386,26 @@ async function uploadReactionProof(chatId: number, user: BotUser, taskId: string
       registrationStep: `awaiting_reaction_proof_${taskId}`
     });
 
-    let proofText = `Отправка доказательства реакции\n\n`;
+    let proofText = `📸 Отправка доказательства реакции\n\n`;
     
     if (task.messageLink) {
-      proofText += `Ссылка на сообщение: ${task.messageLink}\n\n`;
-      proofText += `Инструкция:\n`;
+      proofText += `🔗 Ссылка: ${task.messageLink}\n\n`;
+      proofText += `📋 Инструкция:\n`;
       proofText += `1. Перейдите по ссылке выше\n`;
       proofText += `2. Поставьте ЛЮБУЮ реакцию на сообщение\n`;
       proofText += `3. Сделайте скриншот с вашей реакцией\n`;
       proofText += `4. Отправьте скриншот сюда\n\n`;
+    } else if (task.photoFileId) {
+      proofText += `📷 Поставьте реакцию на фото выше и сделайте скриншот!\n\n`;
+      proofText += `📋 Инструкция:\n`;
+      proofText += `1. Поставьте любую реакцию на фото\n`;
+      proofText += `2. Сделайте скриншот с вашей реакцией\n`;
+      proofText += `3. Отправьте скриншот сюда\n\n`;
     } else {
-      proofText += `Пожалуйста, отправьте скриншот с вашей реакцией на пост.\n\n`;
+      proofText += `Отправьте скриншот с вашей реакцией.\n\n`;
     }
     
-    proofText += `Награда: ${task.pricePerReaction} хамяфков`;
+    proofText += `💰 Награда: ${task.pricePerReaction} хамяфков`;
 
     await bot.sendMessage(chatId, proofText);
   } catch (error) {
@@ -2375,14 +2424,31 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
   }
 
   const taskId = taskIdMatch[1];
-  const photoFileId = msg.photo ? msg.photo[msg.photo.length - 1].file_id : null;
+  
+  // Check if message contains photo
+  if (!msg.photo || msg.photo.length === 0) {
+    await bot.sendMessage(chatId, `❌ Пожалуйста, отправьте скриншот в виде фото!
 
-  if (!photoFileId) {
-    await bot.sendMessage(chatId, 'Пожалуйста, отправьте скриншот в виде фото.');
+📋 Инструкция:
+1. Сделайте скриншот с вашей реакцией
+2. Отправьте его как фото (не как файл)
+
+Попробуйте еще раз.`);
     return;
   }
 
+  const photoFileId = msg.photo[msg.photo.length - 1].file_id;
+
   try {
+    // Check if user already submitted proof for this task
+    const existingProof = await storage.getReactionProofByUserAndTask(user.id, taskId);
+    
+    if (existingProof && existingProof.status === 'pending') {
+      await bot.sendMessage(chatId, '⚠️ Вы уже отправили доказательство для этого задания. Ожидайте проверки.');
+      await storage.updateBotUser(user.id, { registrationStep: 'none' });
+      return;
+    }
+
     const proof = await storage.createReactionProof({
       taskId,
       userId: user.id,
@@ -2395,7 +2461,7 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
 
     const task = await storage.getReactionTask(taskId);
     
-    await bot.sendMessage(chatId, `✅ Скриншот отправлен владельцу задания!
+    await bot.sendMessage(chatId, `✅ Скриншот получен и отправлен владельцу задания!
 
 ⏳ Ожидайте проверки. Владелец задания рассмотрит ваше доказательство.
 
@@ -2412,9 +2478,11 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
     // Schedule auto-compensation after 24 hours
     await scheduleAutoCompensation(proof.id, user.id, 2000);
 
+    log(`Reaction proof submitted: user ${user.nickname}, task ${taskId}, proof ${proof.id}`);
+
   } catch (error) {
     log(`Error uploading reaction proof: ${error}`);
-    await bot.sendMessage(chatId, 'Произошла ошибка при отправке скриншота.');
+    await bot.sendMessage(chatId, 'Произошла ошибка при отправке скриншота. Попробуйте еще раз.');
   }
 }
 
@@ -2521,14 +2589,36 @@ async function showEarnReactions(chatId: number, user: BotUser) {
 
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);
 
-      if (proofExists) {
+      if (task.messageLink) {
+        // For message link tasks - button to go to post
         buttons.push([
-          { text: 'Отправить снова', callback_data: `upload_reaction_proof_${task.id}` }
+          { text: '📝 Перейти к посту', url: task.messageLink },
+          { text: `📸 Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
         ]);
+      } else if (task.photoFileId) {
+        // For photo tasks - button to view photo and upload proof
+        if (proofExists) {
+          buttons.push([
+            { text: '📷 Посмотреть фото', callback_data: `view_reaction_photo_${task.id}` },
+            { text: 'Отправить снова', callback_data: `upload_reaction_proof_${task.id}` }
+          ]);
+        } else {
+          buttons.push([
+            { text: '📷 Посмотреть фото', callback_data: `view_reaction_photo_${task.id}` },
+            { text: `📸 Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
+          ]);
+        }
       } else {
-        buttons.push([
-          { text: `+${task.pricePerReaction}`, callback_data: `upload_reaction_proof_${task.id}` }
-        ]);
+        // Fallback for old tasks
+        if (proofExists) {
+          buttons.push([
+            { text: 'Отправить снова', callback_data: `upload_reaction_proof_${task.id}` }
+          ]);
+        } else {
+          buttons.push([
+            { text: `+${task.pricePerReaction}`, callback_data: `upload_reaction_proof_${task.id}` }
+          ]);
+        }
       }
     }
 
