@@ -8,36 +8,43 @@ import { join } from 'path';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
 
-// Store bonus claim timestamps (in production, this should be in database)
-const bonusClaimHistory = new Map<string, number>(); // telegramId -> timestamp
-
 // Bonus system constants
 const BONUS_AMOUNT = 2500;
 const BONUS_COOLDOWN = 12 * 60 * 60 * 1000; // 12 hours in milliseconds
 
-// Check bonus availability for user
-function getBonusStatus(telegramId: string) {
-  const lastClaim = bonusClaimHistory.get(telegramId) || 0;
-  const now = Date.now();
-  const timeSinceLastClaim = now - lastClaim;
-  
-  if (timeSinceLastClaim >= BONUS_COOLDOWN) {
-    return { available: true, timeLeft: '' };
+// Check bonus availability for user using database storage
+async function getBonusStatus(telegramId: string) {
+  try {
+    const user = await storage.getBotUserByTelegramId(telegramId);
+    if (!user) {
+      return { available: false, timeLeft: 'Пользователь не найден' };
+    }
+
+    const lastClaim = user.lastBonusClaim ? parseInt(user.lastBonusClaim) : 0;
+    const now = Date.now();
+    const timeSinceLastClaim = now - lastClaim;
+    
+    if (timeSinceLastClaim >= BONUS_COOLDOWN) {
+      return { available: true, timeLeft: '' };
+    }
+    
+    const timeLeft = BONUS_COOLDOWN - timeSinceLastClaim;
+    const hoursLeft = Math.floor(timeLeft / (60 * 60 * 1000));
+    const minutesLeft = Math.floor((timeLeft % (60 * 60 * 1000)) / (60 * 1000));
+    
+    return {
+      available: false,
+      timeLeft: `${hoursLeft}ч ${minutesLeft}м`
+    };
+  } catch (error) {
+    log(`Error getting bonus status: ${error}`);
+    return { available: false, timeLeft: 'Ошибка' };
   }
-  
-  const timeLeft = BONUS_COOLDOWN - timeSinceLastClaim;
-  const hoursLeft = Math.floor(timeLeft / (60 * 60 * 1000));
-  const minutesLeft = Math.floor((timeLeft % (60 * 60 * 1000)) / (60 * 1000));
-  
-  return {
-    available: false,
-    timeLeft: `${hoursLeft}ч ${minutesLeft}м`
-  };
 }
 
 // Handle bonus claim
 async function handleBonusClaim(telegramId: string, chatId: number) {
-  const bonusStatus = getBonusStatus(telegramId);
+  const bonusStatus = await getBonusStatus(telegramId);
   
   if (!bonusStatus.available) {
     await bot.sendMessage(chatId, 
@@ -57,13 +64,12 @@ async function handleBonusClaim(telegramId: string, chatId: number) {
     
     const currentHamsters = parseInt(user.hamsters || '0');
     const newBalance = currentHamsters + BONUS_AMOUNT;
+    const now = Date.now();
     
     await storage.updateBotUser(user.id, {
-      hamsters: newBalance.toString()
+      hamsters: newBalance.toString(),
+      lastBonusClaim: now.toString()
     });
-    
-    // Record bonus claim
-    bonusClaimHistory.set(telegramId, Date.now());
     
     await bot.sendMessage(chatId, 
       `🎉 БОНУС ПОЛУЧЕН! 🎉\n\n` +
@@ -690,7 +696,7 @@ async function showProfile(chatId: number, user: BotUser) {
   const hamsters = user.hamsters || '0';
   
   // Check if bonus is available
-  const bonusStatus = getBonusStatus(user.telegramId);
+  const bonusStatus = await getBonusStatus(user.telegramId);
 
   const profileText = `Профиль
 
