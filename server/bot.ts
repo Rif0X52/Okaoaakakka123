@@ -1419,8 +1419,16 @@ async function showEarnChannels(chatId: number, user: BotUser) {
       earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
       earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
 
+      // Fix URL format for button
+      let taskUrl = task.link;
+      if (taskUrl.startsWith('@')) {
+        taskUrl = `https://t.me/${taskUrl.substring(1)}`;
+      } else if (!taskUrl.startsWith('http')) {
+        taskUrl = `https://t.me/${taskUrl}`;
+      }
+
       buttons.push([
-        { text: `+${task.rewardPerSubscriber}`, callback_data: `subscribe_${task.id}` },
+        { text: `+${task.rewardPerSubscriber}`, url: taskUrl },
         { text: 'Проверить', callback_data: `check_${task.id}` }
       ]);
     }
@@ -1500,8 +1508,16 @@ async function showEarnChats(chatId: number, user: BotUser) {
       earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
       earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
 
+      // Fix URL format for button
+      let taskUrl = task.link;
+      if (taskUrl.startsWith('@')) {
+        taskUrl = `https://t.me/${taskUrl.substring(1)}`;
+      } else if (!taskUrl.startsWith('http')) {
+        taskUrl = `https://t.me/${taskUrl}`;
+      }
+
       buttons.push([
-        { text: `+${task.rewardPerSubscriber}`, callback_data: `subscribe_${task.id}` },
+        { text: `+${task.rewardPerSubscriber}`, url: taskUrl },
         { text: 'Проверить', callback_data: `check_${task.id}` }
       ]);
     }
@@ -1609,10 +1625,16 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       return;
     }
 
-    const subscription = await storage.getAdSubscription(user.id, taskId);
+    let subscription = await storage.getAdSubscription(user.id, taskId);
     if (!subscription) {
-      await bot.sendMessage(chatId, 'Ошибка: подписка не найдена.');
-      return;
+      // Create subscription automatically when user checks for the first time
+      subscription = await storage.createAdSubscription({
+        userId: user.id,
+        taskId: taskId,
+        subscribed: false,
+        rewardClaimed: false,
+        subscribedAt: null
+      });
     }
 
     if (subscription.rewardClaimed) {
