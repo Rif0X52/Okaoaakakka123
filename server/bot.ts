@@ -300,10 +300,6 @@ export function setupBot() {
         case 'referral_link':
           await showReferralLink(chatId, user);
           break;
-        case 'my_tasks':
-          await showMyTasks(chatId, user);
-          break;
-
         case 'create_account':
           // Check account limit before allowing new registration
           const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
@@ -599,8 +595,7 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
-    [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
-    [{ text: 'Мои задания', callback_data: 'my_tasks' }]
+    [{ text: 'Реф ссылка', callback_data: 'referral_link' }]
   ];
 
   // Add create account button if user has less than 3 accounts

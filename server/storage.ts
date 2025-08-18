@@ -28,7 +28,6 @@ export interface IStorage {
   getAdTask(id: string): Promise<AdTask | null>;
   updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null>;
   deleteAdTask(id: string): Promise<boolean>;
-  getUserAdTasks(userId: string): Promise<AdTask[]>;
 
   // Ad subscription methods
   createAdSubscription(subscription: InsertAdSubscription): Promise<AdSubscription>;
@@ -303,10 +302,7 @@ export class FileStorage implements IStorage {
     return true;
   }
 
-  async getUserAdTasks(userId: string): Promise<AdTask[]> {
-    const adTasks = await this.getAdTasks();
-    return adTasks.filter(task => task.creatorId === userId && task.isActive);
-  }
+
 
   async createAdSubscription(insertAdSubscription: InsertAdSubscription): Promise<AdSubscription> {
     const adSubscriptions = await this.getAdSubscriptions();
