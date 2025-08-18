@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription, type PenaltyCheck, type InsertPenaltyCheck, type Message, type InsertMessage, type Chat, type InsertChat, type WebMessage, type InsertWebMessage } from "@shared/schema";
+import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription, type PenaltyCheck, type InsertPenaltyCheck, type Message, type InsertMessage, type Chat, type InsertChat, type WebMessage, type InsertWebMessage, type ReactionSubmission, type InsertReactionSubmission } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
@@ -62,6 +62,15 @@ export interface IStorage {
   markWebMessageAsProcessed(id: string, success?: boolean): Promise<WebMessage | null>;
   markWebMessageSent(id: string): Promise<WebMessage | null>;
   getUserAdTasks(userId: string): Promise<AdTask[]>;
+
+  // Reaction submission methods
+  createReactionSubmission(submission: InsertReactionSubmission): Promise<ReactionSubmission>;
+  getReactionSubmission(id: string): Promise<ReactionSubmission | null>;
+  getReactionSubmissionsByTask(taskId: string): Promise<ReactionSubmission[]>;
+  getReactionSubmissionsByUser(userId: string): Promise<ReactionSubmission[]>;
+  getPendingReactionSubmissions(): Promise<ReactionSubmission[]>;
+  getAppealedReactionSubmissions(): Promise<ReactionSubmission[]>;
+  updateReactionSubmission(id: string, updates: Partial<ReactionSubmission>): Promise<ReactionSubmission | null>;
 }
 
 export class FileStorage implements IStorage {
@@ -74,6 +83,7 @@ export class FileStorage implements IStorage {
   private messagesFile: string;
   private chatsFile: string;
   private webMessagesFile: string;
+  private reactionSubmissionsFile: string;
 
   private users: User[] = [];
   private botUsers: BotUser[] = [];
@@ -83,6 +93,7 @@ export class FileStorage implements IStorage {
   private messages: Message[] = [];
   private chats: Chat[] = [];
   private webMessages: any[] = [];
+  private reactionSubmissions: ReactionSubmission[] = [];
 
 
   constructor() {
@@ -95,6 +106,7 @@ export class FileStorage implements IStorage {
     this.messagesFile = join(this.dataDir, 'messages.json');
     this.chatsFile = join(this.dataDir, 'chats.json');
     this.webMessagesFile = join(this.dataDir, 'web_messages.json');
+    this.reactionSubmissionsFile = join(this.dataDir, 'reaction_submissions.json');
     this.ensureDataDirectory();
     this.loadData(); // Load data from files
   }
@@ -116,6 +128,7 @@ export class FileStorage implements IStorage {
     this.messages = await this.readJsonFile<Message[]>(this.messagesFile, []);
     this.chats = await this.readJsonFile<Chat[]>(this.chatsFile, []);
     this.webMessages = await this.readJsonFile<any[]>(this.webMessagesFile, []);
+    this.reactionSubmissions = await this.readJsonFile<ReactionSubmission[]>(this.reactionSubmissionsFile, []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -210,6 +223,15 @@ export class FileStorage implements IStorage {
   private async saveWebMessages(webMessages: WebMessage[]): Promise<void> {
     this.webMessages = webMessages;
     await this.writeJsonFile(this.webMessagesFile, webMessages);
+  }
+
+  private async getReactionSubmissions(): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissions;
+  }
+
+  private async saveReactionSubmissions(reactionSubmissions: ReactionSubmission[]): Promise<void> {
+    this.reactionSubmissions = reactionSubmissions;
+    await this.writeJsonFile(this.reactionSubmissionsFile, reactionSubmissions);
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -573,6 +595,55 @@ export class FileStorage implements IStorage {
 
   async getUserAdTasks(userId: string): Promise<AdTask[]> {
     return this.adTasks.filter(task => task.creatorId === userId);
+  }
+
+  async createReactionSubmission(insertReactionSubmission: InsertReactionSubmission): Promise<ReactionSubmission> {
+    const id = randomUUID();
+    const reactionSubmission: ReactionSubmission = {
+      ...insertReactionSubmission,
+      id,
+      status: insertReactionSubmission.status || "pending",
+      submittedAt: new Date().toISOString(),
+      reviewedAt: insertReactionSubmission.reviewedAt || null,
+      appealedAt: insertReactionSubmission.appealedAt || null,
+      reviewNote: insertReactionSubmission.reviewNote || null
+    };
+    this.reactionSubmissions.push(reactionSubmission);
+    await this.saveReactionSubmissions(this.reactionSubmissions);
+    return reactionSubmission;
+  }
+
+  async getReactionSubmission(id: string): Promise<ReactionSubmission | null> {
+    return this.reactionSubmissions.find(sub => sub.id === id) || null;
+  }
+
+  async getReactionSubmissionsByTask(taskId: string): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissions.filter(sub => sub.taskId === taskId);
+  }
+
+  async getReactionSubmissionsByUser(userId: string): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissions.filter(sub => sub.userId === userId);
+  }
+
+  async getPendingReactionSubmissions(): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissions.filter(sub => sub.status === "pending");
+  }
+
+  async getAppealedReactionSubmissions(): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissions.filter(sub => sub.status === "appealed");
+  }
+
+  async updateReactionSubmission(id: string, updates: Partial<ReactionSubmission>): Promise<ReactionSubmission | null> {
+    const subIndex = this.reactionSubmissions.findIndex(sub => sub.id === id);
+
+    if (subIndex === -1) {
+      return null;
+    }
+
+    const updatedSub: ReactionSubmission = { ...this.reactionSubmissions[subIndex], ...updates };
+    this.reactionSubmissions[subIndex] = updatedSub;
+    await this.saveReactionSubmissions(this.reactionSubmissions);
+    return updatedSub;
   }
 }
 

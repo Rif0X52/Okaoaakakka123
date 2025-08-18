@@ -29,19 +29,21 @@ export const botUsers = pgTable("bot_users", {
 export const adTasks = pgTable("ad_tasks", {
   id: varchar("id").primaryKey(),
   creatorId: text("creator_id").notNull(), // ID of user who created the ad
-  type: text("type").notNull(), // "channel", "chat", or "post_view"
+  type: text("type").notNull(), // "channel", "chat", "post_view", or "reaction"
   title: text("title").notNull(), // Channel/chat name or post description
   link: text("link").notNull(), // Telegram link (@channel or t.me/...) or post URL
   totalAmount: text("total_amount").notNull(), // Total hamsters spent
   remainingAmount: text("remaining_amount").notNull(), // Remaining hamsters for rewards
   subscribersNeeded: text("subscribers_needed").notNull(), // Total subscribers needed or views needed
   subscribersGot: text("subscribers_got").default("0"), // Current subscriber count or view count
-  rewardPerSubscriber: text("reward_per_subscriber").default("600"), // Hamsters per subscriber/view (100-500 for post_view)
+  rewardPerSubscriber: text("reward_per_subscriber").default("600"), // Hamsters per subscriber/view (600-1500 for reactions)
   isActive: boolean("is_active").default(true), // Whether task is still active
   createdAt: text("created_at").notNull(), // Creation timestamp
   postMessage: text("post_message"), // For post_view type: the actual post content to forward
   channelId: text("channel_id"), // For post_view type: source channel ID
   messageId: text("message_id"), // For post_view type: source message ID
+  reactionType: text("reaction_type"), // For reaction type: "any" or "specific"
+  reactionPhoto: text("reaction_photo"), // For specific reaction: photo showing required reaction
 });
 
 export const adSubscriptions = pgTable("ad_subscriptions", {
@@ -98,6 +100,18 @@ export const webMessages = pgTable("web_messages", {
   createdAt: text("created_at").notNull().default(sql`now()`), // When message was created
 });
 
+export const reactionSubmissions = pgTable("reaction_submissions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: text("user_id").notNull(), // User who submitted reaction proof
+  taskId: text("task_id").notNull(), // Reaction task they completed
+  proofPhoto: text("proof_photo").notNull(), // Photo showing reaction was made
+  status: text("status").default("pending"), // "pending", "approved", "rejected", "appealed"
+  submittedAt: text("submitted_at").notNull().default(sql`now()`), // When proof was submitted
+  reviewedAt: text("reviewed_at"), // When task creator reviewed
+  appealedAt: text("appealed_at"), // When user appealed rejection
+  reviewNote: text("review_note"), // Creator's review note
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -131,6 +145,10 @@ export const insertWebMessageSchema = createInsertSchema(webMessages).omit({
   id: true,
 });
 
+export const insertReactionSubmissionSchema = createInsertSchema(reactionSubmissions).omit({
+  id: true,
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type BotUser = typeof botUsers.$inferSelect;
@@ -147,3 +165,5 @@ export type Chat = typeof chats.$inferSelect;
 export type InsertChat = z.infer<typeof insertChatSchema>;
 export type WebMessage = typeof webMessages.$inferSelect;
 export type InsertWebMessage = z.infer<typeof insertWebMessageSchema>;
+export type ReactionSubmission = typeof reactionSubmissions.$inferSelect;
+export type InsertReactionSubmission = z.infer<typeof insertReactionSubmissionSchema>;
