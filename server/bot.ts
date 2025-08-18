@@ -311,6 +311,18 @@ export function setupBot() {
           return;
         }
 
+        // Check for casino roulette bets
+        if (text.toLowerCase().match(/^х\s+[кч]\s+\d+$/)) {
+          await handleRouletteBet(msg);
+          return;
+        }
+
+        // Check for roulette spin
+        if (text.toLowerCase() === 'х го') {
+          await handleRouletteSpin(msg);
+          return;
+        }
+
         // Ignore all other messages in group chats
         return;
       }
@@ -2250,6 +2262,227 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
     log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
   } catch (error) {
     log(`Error sending admin transfer notification: ${error}`);
+  }
+}
+
+// Casino roulette system
+const rouletteBets = new Map<string, { userId: string, color: 'red' | 'black', amount: number, nickname: string }>();
+
+// Handle roulette bet (х к 100 or х ч 100)
+async function handleRouletteBet(msg: any) {
+  try {
+    const userId = msg.from?.id.toString();
+    const chatId = msg.chat.id;
+    const text = msg.text || '';
+
+    if (!userId) return;
+
+    // Parse bet: х к 100 or х ч 100
+    const betMatch = text.toLowerCase().match(/^х\s+([кч])\s+(\d+)$/);
+    if (!betMatch) return;
+
+    const colorLetter = betMatch[1];
+    const amount = parseInt(betMatch[2]);
+    const color = colorLetter === 'к' ? 'red' : 'black';
+
+    if (isNaN(amount) || amount <= 0) {
+      await bot.sendMessage(chatId, 'Неверная сумма ставки.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    if (amount < 10) {
+      await bot.sendMessage(chatId, 'Минимальная ставка: 10 хамяфков.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Get user from storage
+    const user = await storage.getBotUserByTelegramId(userId);
+    if (!user || !user.isRegistered) {
+      await bot.sendMessage(chatId, 'Вы не зарегистрированы в боте. Напишите боту в личные сообщения для регистрации.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check user balance
+    const userBalance = parseInt(user.hamsters || '0');
+    if (userBalance < amount) {
+      await bot.sendMessage(chatId, `У вас недостаточно хамяфков. Ваш баланс: ${userBalance} хамяфков.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Store bet
+    const betKey = `${chatId}_${userId}`;
+    rouletteBets.set(betKey, {
+      userId,
+      color,
+      amount,
+      nickname: user.nickname
+    });
+
+    const colorText = color === 'red' ? 'красный' : 'черный';
+    await bot.sendMessage(chatId, 
+      `${user.nickname} поставил ${amount} хамяфков на ${colorText}!\n\n` +
+      `Для запуска рулетки напишите: х го`,
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`Roulette bet: ${user.nickname} bet ${amount} on ${color}`);
+  } catch (error: any) {
+    log(`Error handling roulette bet: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при размещении ставки.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+// Handle roulette spin (х го)
+async function handleRouletteSpin(msg: any) {
+  try {
+    const chatId = msg.chat.id;
+    const spinUserId = msg.from?.id.toString();
+
+    if (!spinUserId) return;
+
+    // Get all bets for this chat
+    const chatBets = [];
+    for (const [key, bet] of rouletteBets.entries()) {
+      if (key.startsWith(`${chatId}_`)) {
+        chatBets.push({ key, ...bet });
+      }
+    }
+
+    if (chatBets.length === 0) {
+      await bot.sendMessage(chatId, 'Нет активных ставок для рулетки!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Generate random color (50/50 chance)
+    const winningColor = Math.random() < 0.5 ? 'red' : 'black';
+    const colorText = winningColor === 'red' ? 'красный' : 'черный';
+    const colorEmoji = winningColor === 'red' ? '🔴' : '⚫';
+
+    await bot.sendMessage(chatId, 
+      `🎰 РУЛЕТКА КРУТИТСЯ... 🎰\n\n` +
+      `${colorEmoji} Выпал ${colorText}! ${colorEmoji}`,
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    // Process all bets
+    const winners = [];
+    const losers = [];
+
+    for (const bet of chatBets) {
+      const user = await storage.getBotUserByTelegramId(bet.userId);
+      if (!user) continue;
+
+      const currentBalance = parseInt(user.hamsters || '0');
+
+      if (bet.color === winningColor) {
+        // Winner: gets 2x their bet
+        const winAmount = bet.amount * 2;
+        const newBalance = currentBalance + winAmount;
+        
+        await storage.updateBotUser(user.id, { hamsters: newBalance.toString() });
+        
+        winners.push({
+          nickname: bet.nickname,
+          bet: bet.amount,
+          won: winAmount,
+          newBalance
+        });
+      } else {
+        // Loser: loses their bet
+        const newBalance = Math.max(0, currentBalance - bet.amount);
+        
+        await storage.updateBotUser(user.id, { hamsters: newBalance.toString() });
+        
+        losers.push({
+          nickname: bet.nickname,
+          lost: bet.amount,
+          newBalance
+        });
+      }
+
+      // Remove bet
+      rouletteBets.delete(bet.key);
+    }
+
+    // Send results
+    let resultText = `🎰 РЕЗУЛЬТАТЫ РУЛЕТКИ 🎰\n\n`;
+    resultText += `${colorEmoji} Выпал: ${colorText} ${colorEmoji}\n\n`;
+
+    if (winners.length > 0) {
+      resultText += `🏆 ПОБЕДИТЕЛИ:\n`;
+      for (const winner of winners) {
+        resultText += `• ${winner.nickname}: +${winner.won} хамяфков (баланс: ${winner.newBalance})\n`;
+      }
+      resultText += `\n`;
+    }
+
+    if (losers.length > 0) {
+      resultText += `💸 ПРОИГРАВШИЕ:\n`;
+      for (const loser of losers) {
+        resultText += `• ${loser.nickname}: -${loser.lost} хамяфков (баланс: ${loser.newBalance})\n`;
+      }
+    }
+
+    await bot.sendMessage(chatId, resultText);
+
+    // Notify admin about roulette results
+    await notifyAdminRoulette(chatId, winningColor, winners, losers);
+
+    log(`Roulette spin in chat ${chatId}: ${winningColor} won, ${winners.length} winners, ${losers.length} losers`);
+  } catch (error: any) {
+    log(`Error handling roulette spin: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при запуске рулетки.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+// Notify admin about roulette results
+async function notifyAdminRoulette(chatId: number, winningColor: string, winners: any[], losers: any[]) {
+  try {
+    const colorText = winningColor === 'red' ? 'красный' : 'черный';
+    
+    let adminMessage = `🎰 Рулетка в чате ${chatId}!\n\n`;
+    adminMessage += `Выпал: ${colorText}\n`;
+    adminMessage += `Победителей: ${winners.length}\n`;
+    adminMessage += `Проигравших: ${losers.length}\n\n`;
+
+    if (winners.length > 0) {
+      adminMessage += `Победители:\n`;
+      for (const winner of winners) {
+        adminMessage += `• ${winner.nickname}: +${winner.won} хамяфков\n`;
+      }
+    }
+
+    if (losers.length > 0) {
+      adminMessage += `\nПроигравшие:\n`;
+      for (const loser of losers) {
+        adminMessage += `• ${loser.nickname}: -${loser.lost} хамяфков\n`;
+      }
+    }
+
+    adminMessage += `\nДата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for roulette in chat ${chatId}`);
+  } catch (error) {
+    log(`Error sending admin roulette notification: ${error}`);
   }
 }
 
