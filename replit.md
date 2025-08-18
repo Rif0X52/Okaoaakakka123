@@ -57,6 +57,11 @@ Removed emojis/stickers from bot interface per user request.
     - No penalty if user unsubscribes after the 7-day period expires
     - User and admin notifications for penalty applications
     - Real-time penalty checking every 3 seconds
+- **Daily Bonus System**: 12-hour cooldown bonus feature in user profiles  
+  - 2500 hamyafki bonus every 12 hours
+  - Visual cooldown timer showing remaining time
+  - Accessible via "Бонус" button in profile
+  - Automatic balance updates and notifications
 - **Command Handling**: Structured bot command system with callback query support
 - **Data Synchronization**: Shared schema types between web app and bot users
 

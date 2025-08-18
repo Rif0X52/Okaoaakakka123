@@ -23,6 +23,7 @@ export const botUsers = pgTable("bot_users", {
   hamsters: text("hamsters").default("0"), // Currency amount as string to handle large numbers
   referredBy: text("referred_by"), // ID of user who referred this user
   referralCode: text("referral_code").unique(), // Unique referral code for this user
+  lastBonusClaim: text("last_bonus_claim"), // Last time user claimed daily bonus (ISO string)
 });
 
 export const adTasks = pgTable("ad_tasks", {

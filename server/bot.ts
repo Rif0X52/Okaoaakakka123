@@ -8,6 +8,78 @@ import { join } from 'path';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
 
+// Store bonus claim timestamps (in production, this should be in database)
+const bonusClaimHistory = new Map<string, number>(); // telegramId -> timestamp
+
+// Bonus system constants
+const BONUS_AMOUNT = 2500;
+const BONUS_COOLDOWN = 12 * 60 * 60 * 1000; // 12 hours in milliseconds
+
+// Check bonus availability for user
+function getBonusStatus(telegramId: string) {
+  const lastClaim = bonusClaimHistory.get(telegramId) || 0;
+  const now = Date.now();
+  const timeSinceLastClaim = now - lastClaim;
+  
+  if (timeSinceLastClaim >= BONUS_COOLDOWN) {
+    return { available: true, timeLeft: '' };
+  }
+  
+  const timeLeft = BONUS_COOLDOWN - timeSinceLastClaim;
+  const hoursLeft = Math.floor(timeLeft / (60 * 60 * 1000));
+  const minutesLeft = Math.floor((timeLeft % (60 * 60 * 1000)) / (60 * 1000));
+  
+  return {
+    available: false,
+    timeLeft: `${hoursLeft}ч ${minutesLeft}м`
+  };
+}
+
+// Handle bonus claim
+async function handleBonusClaim(telegramId: string, chatId: number) {
+  const bonusStatus = getBonusStatus(telegramId);
+  
+  if (!bonusStatus.available) {
+    await bot.sendMessage(chatId, 
+      `❌ Бонус недоступен!\n\n` +
+      `⏰ Осталось ждать: ${bonusStatus.timeLeft}\n` +
+      `💰 Следующий бонус: ${BONUS_AMOUNT} хамяфков`
+    );
+    return;
+  }
+  
+  try {
+    const user = await storage.getBotUserByTelegramId(telegramId);
+    if (!user) {
+      await bot.sendMessage(chatId, 'Ошибка: пользователь не найден');
+      return;
+    }
+    
+    const currentHamsters = parseInt(user.hamsters || '0');
+    const newBalance = currentHamsters + BONUS_AMOUNT;
+    
+    await storage.updateBotUser(user.id, {
+      hamsters: newBalance.toString()
+    });
+    
+    // Record bonus claim
+    bonusClaimHistory.set(telegramId, Date.now());
+    
+    await bot.sendMessage(chatId, 
+      `🎉 БОНУС ПОЛУЧЕН! 🎉\n\n` +
+      `💰 Получено: ${BONUS_AMOUNT} хамяфков\n` +
+      `💵 Новый баланс: ${newBalance} хамяфков\n\n` +
+      `⏰ Следующий бонус через 12 часов!`
+    );
+    
+    log(`User ${user.nickname} claimed bonus: ${BONUS_AMOUNT} hamsters, new balance: ${newBalance}`);
+    
+  } catch (error) {
+    log(`Error claiming bonus: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при получении бонуса. Попробуйте позже.');
+  }
+}
+
 if (!BOT_TOKEN) {
   throw new Error('TELEGRAM_BOT_TOKEN environment variable is required');
 }
@@ -395,6 +467,9 @@ export function setupBot() {
         case 'switch_accounts':
           await showAccountSwitcher(chatId, telegramId);
           break;
+        case 'claim_bonus':
+          await handleBonusClaim(telegramId, chatId);
+          break;
         default:
           // Handle account switching
           if (data.startsWith('switch_to_')) {
@@ -606,6 +681,9 @@ async function showMainMenu(chatId: number, nickname: string) {
 
 async function showProfile(chatId: number, user: BotUser) {
   const hamsters = user.hamsters || '0';
+  
+  // Check if bonus is available
+  const bonusStatus = getBonusStatus(user.telegramId);
 
   const profileText = `Профиль
 
@@ -615,7 +693,8 @@ ID: ${user.telegramId}
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: 'Дополнительно', callback_data: 'additional_menu' }]
+      [{ text: 'Дополнительно', callback_data: 'additional_menu' }],
+      [{ text: bonusStatus.available ? '🎁 Бонус (2500)' : `🎁 Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }]
     ]
   };
 
@@ -1920,12 +1999,12 @@ async function checkPendingPenalties() {
         
         if (!isStillSubscribed) {
           // User unsubscribed within penalty period - apply penalty immediately
-          const currentHamsters = parseInt(user.hamyafki || '0');
+          const currentHamsters = parseInt(user.hamsters || '0');
           const penaltyAmount = parseInt(check.penaltyAmount);
           const newBalance = Math.max(0, currentHamsters - penaltyAmount);
           
           await storage.updateBotUser(user.id, {
-            hamyafki: newBalance.toString()
+            hamsters: newBalance.toString()
           });
           
           // Notify user about penalty
