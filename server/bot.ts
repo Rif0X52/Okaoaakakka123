@@ -681,6 +681,14 @@ export function setupBot() {
             const taskId = data.replace('view_reaction_photo_', '');
             await viewReactionPhoto(chatId, user, taskId);
           }
+          // Handle screenshot help
+          else if (data === 'help_screenshot') {
+            await showScreenshotHelp(chatId);
+          }
+          // Handle closing help
+          else if (data === 'close_help') {
+            await bot.deleteMessage(chatId, callbackQuery.message?.message_id || 0).catch(() => {});
+          }
 
           break;
       }
@@ -2383,25 +2391,40 @@ async function uploadReactionProof(chatId: number, user: BotUser, taskId: string
     let proofText = `📸 Отправка доказательства реакции\n\n`;
     
     if (task.messageLink) {
-      proofText += `🔗 Ссылка на пост: ${task.messageLink}\n\n`;
-      proofText += `📋 Инструкция:\n`;
-      proofText += `1. Нажмите на ссылку выше чтобы перейти к посту\n`;
-      proofText += `2. Поставьте ЛЮБУЮ реакцию на сообщение\n`;
-      proofText += `3. Сделайте скриншот с вашей реакцией\n`;
-      proofText += `4. Отправьте скриншот сюда как фото\n\n`;
+      proofText += `🔗 Ссылка на пост:\n${task.messageLink}\n\n`;
+      proofText += `📱 Пошаговая инструкция:\n\n`;
+      proofText += `1️⃣ Нажмите на ссылку выше\n`;
+      proofText += `2️⃣ Откроется пост в Telegram\n`;
+      proofText += `3️⃣ Нажмите на любую реакцию под постом\n`;
+      proofText += `4️⃣ Сделайте скриншот где видно вашу реакцию\n`;
+      proofText += `5️⃣ Отправьте скриншот сюда как фото\n\n`;
+      proofText += `💡 Важно: На скриншоте должно быть видно, что вы поставили реакцию`;
     } else if (task.photoFileId) {
-      proofText += `📷 Поставьте реакцию на фото выше и сделайте скриншот!\n\n`;
-      proofText += `📋 Инструкция:\n`;
-      proofText += `1. Поставьте любую реакцию на фото\n`;
-      proofText += `2. Сделайте скриншот с вашей реакцией\n`;
-      proofText += `3. Отправьте скриншот сюда как фото\n\n`;
+      proofText += `📷 Поставьте реакцию на фото выше!\n\n`;
+      proofText += `📱 Пошаговая инструкция:\n\n`;
+      proofText += `1️⃣ Нажмите на реакцию под фото выше\n`;
+      proofText += `2️⃣ Выберите любую реакцию\n`;
+      proofText += `3️⃣ Сделайте скриншот с вашей реакцией\n`;
+      proofText += `4️⃣ Отправьте скриншот сюда как фото\n\n`;
+      proofText += `💡 Важно: На скриншоте должно быть видно, что вы поставили реакцию`;
     } else {
       proofText += `Отправьте скриншот с вашей реакцией как фото.\n\n`;
     }
     
-    proofText += `💰 Награда: ${task.pricePerReaction} хамяфков`;
+    proofText += `\n💰 Награда: ${task.pricePerReaction} хамяфков`;
 
-    await bot.sendMessage(chatId, proofText);
+    const keyboard = task.messageLink ? {
+      inline_keyboard: [
+        [{ text: '🔗 Открыть пост для реакции', url: task.messageLink }],
+        [{ text: '❓ Как сделать скриншот?', callback_data: 'help_screenshot' }]
+      ]
+    } : {
+      inline_keyboard: [
+        [{ text: '❓ Как сделать скриншот?', callback_data: 'help_screenshot' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, proofText, { reply_markup: keyboard });
   } catch (error) {
     log(`Error in uploadReactionProof: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
@@ -2548,22 +2571,22 @@ async function showEarnReactions(chatId: number, user: BotUser) {
     const reactionTasks = await storage.getPendingReactionTasks(user.id);
 
     if (reactionTasks.length === 0) {
-      await bot.sendMessage(chatId, `Задания на реакции
+      await bot.sendMessage(chatId, `🎯 Задания на реакции
 
 Пока нет доступных заданий.
 Заходите позже!`, {
         reply_markup: {
           inline_keyboard: [
-            [{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]
+            [{ text: '↩️ Назад к меню заработка', callback_data: 'back_to_earn' }]
           ]
         }
       });
       return;
     }
 
-    let earnText = `Задания на реакции
+    let earnText = `🎯 Задания на реакции
 
-Доступные задания:
+Доступные задания для заработка:
 
 `;
 
@@ -2573,16 +2596,24 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       const remainingReactions = parseInt(task.reactionsNeeded || '0') - parseInt(task.reactionsGot || '0');
       if (remainingReactions <= 0) continue;
 
-      earnText += `${task.title || `Задание #${task.id}`}\n`;
-      earnText += `Награда: ${task.pricePerReaction} хамяфков\n`;
-      earnText += `Нужно реакций: ${remainingReactions}\n`;
+      earnText += `💰 Награда: ${task.pricePerReaction} хамяфков\n`;
+      earnText += `📊 Осталось мест: ${remainingReactions}\n`;
       
       // Show message link if available with clear instructions
       if (task.messageLink) {
-        earnText += `Ссылка на пост: ${task.messageLink}\n`;
-        earnText += `Поставьте реакцию и сделайте скриншот\n`;
+        earnText += `🔗 Тип: Реакция на пост\n`;
+        earnText += `📋 Инструкция:\n`;
+        earnText += `1️⃣ Нажмите "🔗 Открыть пост"\n`;
+        earnText += `2️⃣ Поставьте любую реакцию\n`;
+        earnText += `3️⃣ Сделайте скриншот\n`;
+        earnText += `4️⃣ Отправьте скриншот\n`;
       } else if (task.photoFileId) {
-        earnText += `Поставьте реакцию на фото и сделайте скриншот\n`;
+        earnText += `📷 Тип: Реакция на фото\n`;
+        earnText += `📋 Инструкция:\n`;
+        earnText += `1️⃣ Нажмите "📷 Посмотреть фото"\n`;
+        earnText += `2️⃣ Поставьте реакцию на фото\n`;
+        earnText += `3️⃣ Сделайте скриншот\n`;
+        earnText += `4️⃣ Отправьте скриншот\n`;
       }
       
       earnText += `\n`;
@@ -2590,32 +2621,41 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);
 
       if (task.messageLink) {
-        // For message link tasks - button to go to post and upload proof
+        // For message link tasks - prominent button to go to post
         if (!proofExists) {
           buttons.push([
-            { text: 'Перейти к посту', url: task.messageLink },
-            { text: `Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
+            { text: '🔗 Открыть пост и поставить реакцию', url: task.messageLink }
+          ]);
+          buttons.push([
+            { text: `📸 Отправить скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
         }
       } else if (task.photoFileId) {
-        // For photo tasks - button to view photo and upload proof  
+        // For photo tasks - button to view photo
         if (!proofExists) {
           buttons.push([
-            { text: 'Посмотреть фото', callback_data: `view_reaction_photo_${task.id}` },
-            { text: `Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
+            { text: '📷 Посмотреть фото', callback_data: `view_reaction_photo_${task.id}` }
+          ]);
+          buttons.push([
+            { text: `📸 Отправить скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
         }
       } else {
         // Fallback for old tasks
         if (!proofExists) {
           buttons.push([
-            { text: `+${task.pricePerReaction}`, callback_data: `upload_reaction_proof_${task.id}` }
+            { text: `💰 Выполнить (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
         }
       }
+
+      // Add separator between tasks if there are more tasks
+      if (reactionTasks.indexOf(task) < reactionTasks.length - 1) {
+        earnText += `➖➖➖➖➖➖➖➖➖➖\n\n`;
+      }
     }
 
-    buttons.push([{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]);
+    buttons.push([{ text: '↩️ Назад к меню заработка', callback_data: 'back_to_earn' }]);
 
     const keyboard = {
       inline_keyboard: buttons
@@ -3881,6 +3921,37 @@ async function checkAutoCompensations() {
 
 // Start auto-compensation checking (run every hour)
 setInterval(checkAutoCompensations, 60 * 60 * 1000); // Check every hour
+
+// Help function for screenshots
+async function showScreenshotHelp(chatId: number) {
+  const helpText = `📱 Как сделать скриншот:
+
+🤖 На Android:
+• Одновременно нажмите кнопку питания + громкость вниз
+• Или проведите тремя пальцами вниз по экрану
+
+📱 На iPhone:
+• Одновременно нажмите боковую кнопку + громкость вверх
+• На старых моделях: кнопка Home + кнопка питания
+
+💡 Важные советы:
+✅ На скриншоте должно быть видно вашу поставленную реакцию
+✅ Скриншот должен быть четким и читаемым
+✅ Отправляйте как фото, а не как файл
+
+❌ Что НЕ принимается:
+• Скриншоты без видимой реакции
+• Размытые или нечеткие фото
+• Скриншоты чужих реакций`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '✅ Понятно', callback_data: 'close_help' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, helpText, { reply_markup: keyboard });
+}
 
 // Start penalty checking (run every 3 seconds)
 setInterval(checkPendingPenalties, 3 * 1000); // Check every 3 seconds
