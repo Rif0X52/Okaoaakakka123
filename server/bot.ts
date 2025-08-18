@@ -1074,7 +1074,7 @@ async function handleDonateStars(chatId: number, callbackData: string) {
 
 📋 Инструкция по оплате:
 
-1. Перейдите в личные сообщения с @cat1010
+1. Перейдите в личные сообщения с @cat10010
 2. Отправьте ${starsAmount} звёзд администратору
 3. Обязательно напишите ваш никнейм в боте
 4. Дождитесь подтверждения и получения хамяфков
@@ -1088,7 +1088,7 @@ async function handleDonateStars(chatId: number, callbackData: string) {
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '💬 Написать @cat1010', url: 'https://t.me/cat1010' }],
+      [{ text: '💬 Написать @cat10010', url: 'https://t.me/cat10010' }],
       [{ text: '↩️ Назад к вариантам', callback_data: 'donate_menu' }],
       [{ text: '🏠 В профиль', callback_data: 'back_to_profile' }]
     ]
@@ -1110,7 +1110,7 @@ async function showDonateMenu(chatId: number) {
 
 💫 Как донатить:
 1. Выберите нужную сумму ниже
-2. Отправьте звёзды администратору @cat1010
+2. Отправьте звёзды администратору @cat10010
 3. Администратор выдаст вам хамяфки
 
 ⚠️ Важно: После отправки звёзд напишите администратору ваш никнейм в боте для получения хамяфков!`;
@@ -1120,7 +1120,7 @@ async function showDonateMenu(chatId: number) {
       [{ text: '15 ⭐ (60k хамяфков)', callback_data: 'donate_15_stars' }],
       [{ text: '25 ⭐ (120k хамяфков)', callback_data: 'donate_25_stars' }],
       [{ text: '50 ⭐ (180k хамяфков)', callback_data: 'donate_50_stars' }],
-      [{ text: '💬 Связаться с @cat1010', url: 'https://t.me/cat1010' }],
+      [{ text: '💬 Связаться с @cat10010', url: 'https://t.me/cat10010' }],
       [{ text: '↩️ Назад к профилю', callback_data: 'back_to_profile' }]
     ]
   };
