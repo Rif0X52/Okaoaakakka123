@@ -102,7 +102,7 @@ export class FileStorage implements IStorage {
     await this.writeJsonFile(this.botUsersFile, botUsers);
   }
 
-  private async getAdTasks(): Promise<AdTask[]> {
+  async getAdTasks(): Promise<AdTask[]> {
     return await this.readJsonFile(this.adTasksFile, []);
   }
 
@@ -254,7 +254,13 @@ export class FileStorage implements IStorage {
   async createAdTask(insertAdTask: InsertAdTask): Promise<AdTask> {
     const adTasks = await this.getAdTasks();
     const id = randomUUID();
-    const adTask: AdTask = { ...insertAdTask, id };
+    const adTask: AdTask = { 
+      ...insertAdTask, 
+      id,
+      subscribersGot: insertAdTask.subscribersGot || "0",
+      rewardPerSubscriber: insertAdTask.rewardPerSubscriber || "600",
+      isActive: insertAdTask.isActive ?? true
+    };
     adTasks.push(adTask);
     await this.saveAdTasks(adTasks);
     return adTask;
@@ -305,7 +311,13 @@ export class FileStorage implements IStorage {
   async createAdSubscription(insertAdSubscription: InsertAdSubscription): Promise<AdSubscription> {
     const adSubscriptions = await this.getAdSubscriptions();
     const id = randomUUID();
-    const adSubscription: AdSubscription = { ...insertAdSubscription, id };
+    const adSubscription: AdSubscription = { 
+      ...insertAdSubscription, 
+      id,
+      subscribed: insertAdSubscription.subscribed ?? false,
+      rewardClaimed: insertAdSubscription.rewardClaimed ?? false,
+      subscribedAt: insertAdSubscription.subscribedAt || null
+    };
     adSubscriptions.push(adSubscription);
     await this.saveAdSubscriptions(adSubscriptions);
     return adSubscription;
@@ -341,6 +353,7 @@ export class FileStorage implements IStorage {
     const penaltyCheck: PenaltyCheck = {
       ...insertPenaltyCheck,
       id,
+      checked: insertPenaltyCheck.checked ?? false,
       createdAt: new Date().toISOString()
     };
     penaltyChecks.push(penaltyCheck);
