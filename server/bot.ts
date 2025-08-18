@@ -2382,20 +2382,20 @@ async function uploadReactionProof(chatId: number, user: BotUser, taskId: string
     let proofText = `📸 Отправка доказательства реакции\n\n`;
     
     if (task.messageLink) {
-      proofText += `🔗 Ссылка: ${task.messageLink}\n\n`;
+      proofText += `🔗 Ссылка на пост: ${task.messageLink}\n\n`;
       proofText += `📋 Инструкция:\n`;
-      proofText += `1. Перейдите по ссылке выше\n`;
+      proofText += `1. Нажмите на ссылку выше чтобы перейти к посту\n`;
       proofText += `2. Поставьте ЛЮБУЮ реакцию на сообщение\n`;
       proofText += `3. Сделайте скриншот с вашей реакцией\n`;
-      proofText += `4. Отправьте скриншот сюда\n\n`;
+      proofText += `4. Отправьте скриншот сюда как фото\n\n`;
     } else if (task.photoFileId) {
       proofText += `📷 Поставьте реакцию на фото выше и сделайте скриншот!\n\n`;
       proofText += `📋 Инструкция:\n`;
       proofText += `1. Поставьте любую реакцию на фото\n`;
       proofText += `2. Сделайте скриншот с вашей реакцией\n`;
-      proofText += `3. Отправьте скриншот сюда\n\n`;
+      proofText += `3. Отправьте скриншот сюда как фото\n\n`;
     } else {
-      proofText += `Отправьте скриншот с вашей реакцией.\n\n`;
+      proofText += `Отправьте скриншот с вашей реакцией как фото.\n\n`;
     }
     
     proofText += `💰 Награда: ${task.pricePerReaction} хамяфков`;
@@ -2467,6 +2467,9 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
 
     // Notify task owner for review
     await notifyTaskOwnerForReactionReview(user, taskId, photoFileId, proof.id);
+    
+    // Notify admin about new proof
+    await notifyAdminReactionProofForReview(user, taskId, photoFileId, proof.id);
 
     // Schedule auto-compensation after 24 hours
     await scheduleAutoCompensation(proof.id, user.id, 2000);
@@ -2573,9 +2576,12 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       earnText += `Награда: ${task.pricePerReaction} хамяфков\n`;
       earnText += `Нужно реакций: ${remainingReactions}\n`;
       
-      // Show message link if available
+      // Show message link if available with clear instructions
       if (task.messageLink) {
-        earnText += `Ссылка: ${task.messageLink}\n`;
+        earnText += `🔗 Ссылка на пост: ${task.messageLink}\n`;
+        earnText += `📋 Поставьте реакцию и сделайте скриншот\n`;
+      } else if (task.photoFileId) {
+        earnText += `📷 Поставьте реакцию на фото и сделайте скриншот\n`;
       }
       
       earnText += `\n`;
@@ -2583,19 +2589,16 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);
 
       if (task.messageLink) {
-        // For message link tasks - button to go to post
-        buttons.push([
-          { text: '📝 Перейти к посту', url: task.messageLink },
-          { text: `📸 Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
-        ]);
-      } else if (task.photoFileId) {
-        // For photo tasks - button to view photo and upload proof
-        if (proofExists) {
+        // For message link tasks - button to go to post and upload proof
+        if (!proofExists) {
           buttons.push([
-            { text: '📷 Посмотреть фото', callback_data: `view_reaction_photo_${task.id}` },
-            { text: 'Отправить снова', callback_data: `upload_reaction_proof_${task.id}` }
+            { text: '📝 Перейти к посту', url: task.messageLink },
+            { text: `📸 Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
-        } else {
+        }
+      } else if (task.photoFileId) {
+        // For photo tasks - button to view photo and upload proof  
+        if (!proofExists) {
           buttons.push([
             { text: '📷 Посмотреть фото', callback_data: `view_reaction_photo_${task.id}` },
             { text: `📸 Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
@@ -2603,11 +2606,7 @@ async function showEarnReactions(chatId: number, user: BotUser) {
         }
       } else {
         // Fallback for old tasks
-        if (proofExists) {
-          buttons.push([
-            { text: 'Отправить снова', callback_data: `upload_reaction_proof_${task.id}` }
-          ]);
-        } else {
+        if (!proofExists) {
           buttons.push([
             { text: `+${task.pricePerReaction}`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
@@ -2696,24 +2695,19 @@ async function notifyAdminReactionTaskForReview(user: BotUser, task: any, title:
   }
 }
 
-async function notifyAdminReactionProofForReview(user: BotUser, taskId: string, proofPhotoId: string) {
+async function notifyAdminReactionProofForReview(user: BotUser, taskId: string, proofPhotoId: string, proofId: string) {
   try {
     const task = await storage.getReactionTask(taskId);
     const adminMessage = `Новое доказательство реакции для проверки!
 
 Пользователь: ${user.nickname} (${user.telegramId})
-Задание: ${task.title || `ID: ${taskId}`}
-Фото доказательства: [Прикреплено]
-Дата: ${new Date().toLocaleString('ru-RU')}`;
+Задание: ${task?.title || `ID: ${taskId}`}
+Награда: ${task?.pricePerReaction || 600} хамяфков
+Дата: ${new Date().toLocaleString('ru-RU')}
 
-    const keyboard = {
-      inline_keyboard: [
-        [{ text: 'Одобрить', callback_data: `review_reaction_proof_approve_${taskId}_${proofPhotoId}` }],
-        [{ text: 'Отклонить', callback_data: `review_reaction_proof_reject_${taskId}_${proofPhotoId}` }]
-      ]
-    };
+Отправьте /admin_menu для проверки доказательств`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage, { reply_markup: keyboard });
+    await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin notification sent for reaction proof review by ${user.nickname} for task ${taskId}`);
   } catch (error) {
     log(`Error sending admin reaction proof review notification: ${error}`);
