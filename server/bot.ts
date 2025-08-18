@@ -1408,7 +1408,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение первой минуты, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1873,7 +1873,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
     taskId,
     rewardAmount: rewardAmount.toString(),
     penaltyAmount: penaltyAmount.toString(),
-    checkDate: new Date(Date.now() + 1 * 60 * 1000).toISOString(), // 1 minute from now for testing
+    checkDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
     checked: false,
     penaltyApplied: false,
     createdAt: new Date().toISOString()
@@ -1882,7 +1882,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
   // Save to storage
   await storage.createPenaltyCheck(penaltyCheck);
   
-  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 1 minute with ${penaltyAmount} hamsters penalty`);
+  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days with ${penaltyAmount} hamsters penalty`);
 }
 
 // Function to check all pending penalties (check every 3 seconds)
@@ -1912,7 +1912,7 @@ async function checkPendingPenalties() {
       
       if (now >= checkDate) {
         // Period expired - no more penalty risk
-        log(`Penalty period expired for user ${user.nickname}, task ${task.title} - no penalty will be applied`);
+        log(`7-day penalty period expired for user ${user.nickname}, task ${task.title} - no penalty will be applied`);
         await storage.updatePenaltyCheck(check.id, { checked: true });
       } else {
         // Still within penalty period - check if user is subscribed
@@ -1934,13 +1934,13 @@ async function checkPendingPenalties() {
             `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
             `💸 Списано ${penaltyAmount} хамяфков\n` +
             `💰 Текущий баланс: ${newBalance} хамяфков\n\n` +
-            `⚠️ Не отписывайтесь в течение первой минуты после получения награды!`
+            `⚠️ Не отписывайтесь в течение 7 дней после получения награды!`
           );
           
           // Notify admin about penalty
           await notifyAdminPenalty(user.nickname || user.telegramId, task.title, penaltyAmount, newBalance);
           
-          log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 1 minute)`);
+          log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 7 days)`);
           
           // Mark as penalty applied and completed
           await storage.updatePenaltyCheck(check.id, { 

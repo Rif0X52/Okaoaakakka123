@@ -51,10 +51,10 @@ Removed emojis/stickers from bot interface per user request.
   - Restriction: Task creators cannot complete their own advertising tasks
   - Admin permission requirement for subscription verification in channels/chats
   - **Simple Penalty System**: Straightforward anti-unsubscribe system
-    - 1-minute monitoring period after reward claim (configured for testing - easily changeable to 7 days)  
+    - 7-day monitoring period after reward claim
     - Prevention of duplicate penalty checks for same user/task
-    - Immediate 2000 hamyafki penalty if user unsubscribes within the monitoring period
-    - No penalty if user unsubscribes after the monitoring period expires
+    - Immediate 2000 hamyafki penalty if user unsubscribes within the 7-day period
+    - No penalty if user unsubscribes after the 7-day period expires
     - User and admin notifications for penalty applications
     - Real-time penalty checking every 3 seconds
 - **Command Handling**: Structured bot command system with callback query support
