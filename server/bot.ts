@@ -1408,7 +1408,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение 1 минуты, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение первой минуты, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1876,8 +1876,6 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
     checkDate: new Date(Date.now() + 1 * 60 * 1000).toISOString(), // 1 minute from now for testing
     checked: false,
     penaltyApplied: false,
-    secondChanceOffered: false,
-    secondChanceUsed: false,
     createdAt: new Date().toISOString()
   };
 
@@ -1908,55 +1906,41 @@ async function checkPendingPenalties() {
         continue;
       }
       
-      // Check if user is still subscribed
-      const isStillSubscribed = await checkRealSubscription(user.telegramId, task.link);
+      // Check if penalty period has expired
+      const checkDate = new Date(check.checkDate);
+      const now = new Date();
       
-      if (!isStillSubscribed) {
-        // Check if 7 days have passed since subscription
-        const checkDate = new Date(check.checkDate);
-        const now = new Date();
+      if (now >= checkDate) {
+        // Period expired - no more penalty risk
+        log(`Penalty period expired for user ${user.nickname}, task ${task.title} - no penalty will be applied`);
+        await storage.updatePenaltyCheck(check.id, { checked: true });
+      } else {
+        // Still within penalty period - check if user is subscribed
+        const isStillSubscribed = await checkRealSubscription(user.telegramId, task.link);
         
-        // User unsubscribed - offer second chance if not already offered
-        if (!check.secondChanceOffered) {
-          await bot.sendMessage(user.telegramId, 
-            `⚠️ ВНИМАНИЕ: УГРОЗА ШТРАФА ⚠️\n\n` +
-            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
-            `🎯 У вас есть ОДИН ШАНС избежать штрафа в размере ${check.penaltyAmount} хамяфков!\n\n` +
-            `✅ Подпишитесь заново прямо сейчас:\n${task.link}\n\n` +
-            `⏰ У вас есть 1 минута для повторной подписки (до ${new Date(checkDate).toLocaleString('ru-RU')}).\n\n` +
-            `❌ Если не подпишетесь - будет списан штраф ${check.penaltyAmount} хамяфков!`
-          );
-          
-          await storage.updatePenaltyCheck(check.id, { secondChanceOffered: true });
-          log(`Second chance offered to user ${user.nickname} for task ${task.title}`);
-          continue;
-        }
-        
-        // Second chance was offered, now check time and apply penalty
-        if (now >= checkDate) {
-          // Apply penalty - 7 days passed and still not subscribed
-          const currentHamsters = parseInt(user.hamsters || '0');
+        if (!isStillSubscribed) {
+          // User unsubscribed within penalty period - apply penalty immediately
+          const currentHamsters = parseInt(user.hamyafki || '0');
           const penaltyAmount = parseInt(check.penaltyAmount);
           const newBalance = Math.max(0, currentHamsters - penaltyAmount);
           
           await storage.updateBotUser(user.id, {
-            hamsters: newBalance.toString()
+            hamyafki: newBalance.toString()
           });
           
           // Notify user about penalty
           await bot.sendMessage(user.telegramId, 
-            `⚠️ ШТРАФ ПРИМЕНЕН ⚠️\n\n` +
-            `Вы не воспользовались вторым шансом!\n` +
-            `${task.type === 'channel' ? 'Канал' : 'Чат'}: ${task.title}\n` +
-            `Штраф: ${check.penaltyAmount} хамяфков\n` +
-            `Ваш новый баланс: ${newBalance} хамяфков\n\n` +
-            `💡 В следующий раз подписывайтесь заново при получении предупреждения!`
+            `❌ ШТРАФ ПРИМЕНЕН ❌\n\n` +
+            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
+            `💸 Списано ${penaltyAmount} хамяфков\n` +
+            `💰 Текущий баланс: ${newBalance} хамяфков\n\n` +
+            `⚠️ Не отписывайтесь в течение первой минуты после получения награды!`
           );
           
           // Notify admin about penalty
-          await notifyAdminPenaltyApplied(user, task, penaltyAmount, newBalance);
+          await notifyAdminPenalty(user.nickname || user.telegramId, task.title, penaltyAmount, newBalance);
           
-          log(`Final penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
+          log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 1 minute)`);
           
           // Mark as penalty applied and completed
           await storage.updatePenaltyCheck(check.id, { 
@@ -1964,31 +1948,7 @@ async function checkPendingPenalties() {
             penaltyApplied: true 
           });
         }
-      } else {
-        // User is subscribed again - check if they used second chance
-        if (check.secondChanceOffered && !check.secondChanceUsed) {
-          await bot.sendMessage(user.telegramId, 
-            `🎉 ОТЛИЧНО! ШТРАФ ОТМЕНЕН! 🎉\n\n` +
-            `Вы воспользовались вторым шансом и подписались заново на:\n` +
-            `${task.title}\n\n` +
-            `✅ Штраф ${check.penaltyAmount} хамяфков отменен!\n` +
-            `💪 Не отписывайтесь в течение 1 минуты, чтобы сохранить награду!`
-          );
-          
-          await storage.updatePenaltyCheck(check.id, { 
-            secondChanceUsed: true 
-          });
-          log(`User ${user.nickname} used second chance for task ${task.title}`);
-        }
-        
-        // Check if 7 days have passed and user is still subscribed - no penalty
-        const checkDate = new Date(check.checkDate);
-        const now = new Date();
-        
-        if (now >= checkDate) {
-          log(`User ${user.nickname} completed 1-minute period successfully, no penalty applied`);
-          await storage.updatePenaltyCheck(check.id, { checked: true });
-        }
+        // If still subscribed within penalty period, continue monitoring
       }
     }
   } catch (error) {
@@ -1997,19 +1957,18 @@ async function checkPendingPenalties() {
 }
 
 // Notify admin about applied penalty
-async function notifyAdminPenaltyApplied(user: BotUser, task: AdTask, penaltyAmount: number, newBalance: number) {
+async function notifyAdminPenalty(userNickname: string, taskTitle: string, penaltyAmount: number, newBalance: number) {
   try {
     const adminMessage = `Штраф применен!
 
-Пользователь: ${user.nickname} (${user.telegramId})
-${task.type === 'channel' ? 'Канал' : 'Чат'}: ${task.title}
-Ссылка: ${task.link}
+Пользователь: ${userNickname}
+Задание: ${taskTitle}
 Размер штрафа: ${penaltyAmount} хамяфков
 Новый баланс: ${newBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
     await bot.sendMessage(ADMIN_ID, adminMessage);
-    log(`Admin notification sent for penalty: ${user.nickname}`);
+    log(`Admin notification sent for penalty: ${userNickname}`);
   } catch (error) {
     log(`Error sending admin penalty notification: ${error}`);
   }
