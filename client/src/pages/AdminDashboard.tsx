@@ -4,7 +4,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { BotUsers } from "@/components/BotUsers";
 import { ChatMonitor } from "@/components/ChatMonitor";
 import { MessageCenter } from "@/components/MessageCenter";
-import { Bot, Users, MessageSquare, Activity } from "lucide-react";
+import { UserDialog } from "@/components/UserDialog";
+import { Bot, Users, MessageSquare, Activity, MessageCircle } from "lucide-react";
 
 export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState("users");
@@ -22,10 +23,14 @@ export function AdminDashboard() {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="grid w-full grid-cols-4 lg:w-auto lg:grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5 lg:w-auto lg:grid-cols-5">
             <TabsTrigger value="users" className="flex items-center gap-2" data-testid="tab-users">
               <Users className="h-4 w-4" />
               Пользователи
+            </TabsTrigger>
+            <TabsTrigger value="dialogs" className="flex items-center gap-2" data-testid="tab-dialogs">
+              <MessageCircle className="h-4 w-4" />
+              Диалоги
             </TabsTrigger>
             <TabsTrigger value="chats" className="flex items-center gap-2" data-testid="tab-chats">
               <MessageSquare className="h-4 w-4" />
@@ -51,6 +56,20 @@ export function AdminDashboard() {
               </CardHeader>
               <CardContent>
                 <BotUsers />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="dialogs" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Диалоги с пользователями</CardTitle>
+                <CardDescription>
+                  Просматривайте личные диалоги пользователей с ботом
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <UserDialog />
               </CardContent>
             </Card>
           </TabsContent>

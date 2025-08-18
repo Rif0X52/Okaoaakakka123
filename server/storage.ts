@@ -41,10 +41,12 @@ export interface IStorage {
   updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null>;
 
   // Message methods
-  createMessage(message: InsertMessage): Promise<Message>;
   getMessages(): Promise<Message[]>;
-  getMessagesByChat(chatId?: string): Promise<Message[]>;
-  getRecentMessages(chatId: string, limit?: number): Promise<Message[]>;
+  getAllMessages(): Promise<Message[]>;
+  getMessage(id: string): Promise<Message | undefined>;
+  getMessagesByChat(telegramChatId: string): Promise<Message[]>;
+  getRecentMessages(telegramChatId: string, limit?: number): Promise<Message[]>;
+  createMessage(message: InsertMessage): Promise<Message>;
 
   // Chat methods
   createChat(chat: InsertChat): Promise<Chat>;
@@ -179,6 +181,10 @@ export class FileStorage implements IStorage {
   }
 
   async getMessages(): Promise<Message[]> {
+    return this.messages;
+  }
+
+  async getAllMessages(): Promise<Message[]> {
     return this.messages;
   }
 
@@ -446,16 +452,13 @@ export class FileStorage implements IStorage {
     return message;
   }
 
-  async getMessagesByChat(chatId?: string): Promise<Message[]> {
-    if (chatId) {
-      return this.messages.filter(msg => msg.telegramChatId === chatId);
-    }
-    return this.messages;
+  async getMessagesByChat(telegramChatId: string): Promise<Message[]> {
+    return this.messages.filter(msg => msg.telegramChatId === telegramChatId);
   }
 
-  async getRecentMessages(chatId: string, limit: number = 50): Promise<Message[]> {
+  async getRecentMessages(telegramChatId: string, limit: number = 50): Promise<Message[]> {
     return this.messages
-      .filter(msg => msg.telegramChatId === chatId)
+      .filter(msg => msg.telegramChatId === telegramChatId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, limit)
       .reverse(); // Return in chronological order

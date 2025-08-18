@@ -89,7 +89,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/messages", async (req, res) => {
     try {
       const { chatId } = req.query;
-      const messages = await storage.getMessagesByChat(chatId as string);
+      if (chatId) {
+        const messages = await storage.getMessagesByChat(chatId as string);
+        res.json(messages);
+      } else {
+        // Get all messages if no chatId specified
+        const messages = await storage.getAllMessages();
+        res.json(messages);
+      }
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch messages" });
+    }
+  });
+
+  app.get("/api/messages/:chatId", async (req, res) => {
+    try {
+      const { chatId } = req.params;
+      const messages = await storage.getMessagesByChat(chatId);
       res.json(messages);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch messages" });
