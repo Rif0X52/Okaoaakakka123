@@ -50,6 +50,13 @@ Removed emojis/stickers from bot interface per user request.
   - Earning system: task list display (filtered to exclude own tasks), subscription verification, hamyafki rewards based on advertiser's set price
   - Restriction: Task creators cannot complete their own advertising tasks
   - Admin permission requirement for subscription verification in channels/chats
+  - **Penalty System with Second Chance**: Enhanced anti-unsubscribe system with improved user experience
+    - 7-day subscription monitoring after reward claim
+    - Prevention of duplicate penalty checks for same user/task
+    - Second chance mechanism: users who unsubscribe get a warning message and opportunity to resubscribe
+    - Only applies final penalty if user doesn't resubscribe within the 7-day period
+    - User notifications for penalty threats, cancellations, and successful completions
+    - Admin notifications for all penalty applications
 - **Command Handling**: Structured bot command system with callback query support
 - **Data Synchronization**: Shared schema types between web app and bot users
 

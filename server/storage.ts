@@ -39,6 +39,7 @@ export interface IStorage {
   createPenaltyCheck(penaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck>;
   getPendingPenaltyChecks(): Promise<PenaltyCheck[]>;
   updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null>;
+  getPenaltyCheckByUserAndTask(userId: string, taskId: string): Promise<PenaltyCheck | null>;
 
   // Message methods
   getMessages(): Promise<Message[]>;
@@ -415,6 +416,9 @@ export class FileStorage implements IStorage {
       ...insertPenaltyCheck,
       id,
       checked: insertPenaltyCheck.checked ?? false,
+      penaltyApplied: insertPenaltyCheck.penaltyApplied ?? false,
+      secondChanceOffered: insertPenaltyCheck.secondChanceOffered ?? false,
+      secondChanceUsed: insertPenaltyCheck.secondChanceUsed ?? false,
       createdAt: new Date().toISOString()
     };
     this.penaltyChecks.push(penaltyCheck);
@@ -439,12 +443,20 @@ export class FileStorage implements IStorage {
     return updatedCheck;
   }
 
+  async getPenaltyCheckByUserAndTask(userId: string, taskId: string): Promise<PenaltyCheck | null> {
+    return this.penaltyChecks.find(check => check.userId === userId && check.taskId === taskId) || null;
+  }
+
   // Message methods
   async createMessage(insertMessage: InsertMessage): Promise<Message> {
     const id = randomUUID();
     const message: Message = {
       ...insertMessage,
       id,
+      messageText: insertMessage.messageText ?? null,
+      userName: insertMessage.userName ?? null,
+      messageType: insertMessage.messageType ?? "text",
+      isFromBot: insertMessage.isFromBot ?? false,
       createdAt: new Date().toISOString()
     };
     this.messages.push(message);
@@ -454,6 +466,10 @@ export class FileStorage implements IStorage {
 
   async getMessagesByChat(telegramChatId: string): Promise<Message[]> {
     return this.messages.filter(msg => msg.telegramChatId === telegramChatId);
+  }
+
+  async getMessage(id: string): Promise<Message | undefined> {
+    return this.messages.find(msg => msg.id === id);
   }
 
   async getRecentMessages(telegramChatId: string, limit: number = 50): Promise<Message[]> {
@@ -470,6 +486,7 @@ export class FileStorage implements IStorage {
     const chat: Chat = {
       ...insertChat,
       id,
+      chatTitle: insertChat.chatTitle ?? null,
       isActive: insertChat.isActive ?? true,
       lastActivity: new Date().toISOString(),
       createdAt: new Date().toISOString()
@@ -502,6 +519,7 @@ export class FileStorage implements IStorage {
     const webMessage: WebMessage = {
       ...insertWebMessage,
       id,
+      targetUserId: insertWebMessage.targetUserId ?? null,
       sent: insertWebMessage.sent ?? false,
       sentAt: insertWebMessage.sentAt || null,
       createdAt: new Date().toISOString()

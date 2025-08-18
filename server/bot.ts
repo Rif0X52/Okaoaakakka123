@@ -30,8 +30,13 @@ export function setupBot() {
       return;
     }
     
-    const amountStr = match[1];
-    const nickname = match[2];
+    const amountStr = match?.[1];
+    const nickname = match?.[2];
+    
+    if (!amountStr || !nickname) {
+      await bot.sendMessage(chatId, 'Неверный формат команды. Используйте: /admin_give_hamsters <сумма> <никнейм>');
+      return;
+    }
     
     // Handle large numbers properly
     const amount = BigInt(amountStr);
@@ -236,43 +241,43 @@ export function setupBot() {
       if (msg.chat.type === 'private') {
         // Handle menu button clicks (only in private chats)
         if (text === 'Профиль' && user.isRegistered) {
-          await showProfile(chatId, user);
+          await showProfile(Number(chatId), user);
           return;
         }
         
         if (text === 'Зарабатывать' && user.isRegistered) {
-          await showEarnMenu(chatId, user);
+          await showEarnMenu(Number(chatId), user);
           return;
         }
         
         if (text === 'Рекламировать' && user.isRegistered) {
-          await showAdvertiseMenu(chatId, user);
+          await showAdvertiseMenu(Number(chatId), user);
           return;
         }
 
         // Handle registration/editing states (only in private chats)
         if (user.registrationStep === 'awaiting_nickname') {
-          await handleNicknameInput(chatId, user, text);
+          await handleNicknameInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_password') {
-          await handlePasswordInput(chatId, user, text);
+          await handlePasswordInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_password_confirm') {
-          await handlePasswordConfirmation(chatId, user, text);
+          await handlePasswordConfirmation(Number(chatId), user, text);
         } else if (user.registrationStep === 'changing_nickname') {
-          await handleNicknameChange(chatId, user, text);
+          await handleNicknameChange(Number(chatId), user, text);
         } else if (user.registrationStep === 'changing_password') {
-          await handlePasswordChange(chatId, user, text);
+          await handlePasswordChange(Number(chatId), user, text);
         } else if (user.registrationStep === 'login_nickname') {
-          await handleLoginNickname(chatId, user, text);
+          await handleLoginNickname(Number(chatId), user, text);
         } else if (user.registrationStep === 'login_password') {
-          await handleLoginPassword(chatId, user, text);
+          await handleLoginPassword(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_ad_channel') {
-          await handleChannelAdInput(chatId, user, text);
+          await handleChannelAdInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_ad_chat') {
-          await handleChatAdInput(chatId, user, text);
+          await handleChatAdInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_price') {
-          await handleAdPriceInput(chatId, user, text);
+          await handleAdPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
-          await handleAdSubscribersInput(chatId, user, text);
+          await handleAdSubscribersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_contact') {
           await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
         }
@@ -1226,7 +1231,7 @@ async function showEarnMenu(chatId: number, user: BotUser) {
     const userAvailableTasks = availableTasks.filter(task => !completedTaskIds.includes(task.id));
     
     for (const task of userAvailableTasks.slice(0, 10)) { // Show max 10 tasks
-      const remainingSubscribers = parseInt(task.subscribersNeeded) - parseInt(task.subscribersGot || '0');
+      const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
       if (remainingSubscribers <= 0) continue; // Skip completed tasks
       
       earnText += `Ссылка: ${task.link}\n`;
@@ -1257,7 +1262,7 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 async function subscribeToTask(chatId: number, user: BotUser, taskId: string) {
   try {
     const task = await storage.getAdTask(taskId);
-    if (!task || !task.isActive || parseInt(task.remainingAmount) < 600) {
+    if (!task || !task.isActive || parseInt(task.remainingAmount || '0') < 600) {
       await bot.sendMessage(chatId, 'Это задание больше не доступно.');
       return;
     }
@@ -1356,7 +1361,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
 
     // Check if task still has budget
     const rewardAmount = parseInt(task.rewardPerSubscriber || '600');
-    if (parseInt(task.remainingAmount) < rewardAmount) {
+    if (parseInt(task.remainingAmount || '0') < rewardAmount) {
       await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
       return;
     }
@@ -1377,7 +1382,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
 
       // Update task statistics
       const newSubscribersGot = parseInt(task.subscribersGot || '0') + 1;
-      const newRemainingAmount = parseInt(task.remainingAmount) - rewardAmount;
+      const newRemainingAmount = parseInt(task.remainingAmount || '0') - rewardAmount;
       
       await storage.updateAdTask(taskId, {
         subscribersGot: newSubscribersGot.toString(),
@@ -1855,23 +1860,29 @@ async function checkRealSubscription(telegramId: string, link: string): Promise<
 
 // Schedule unsubscribe check in 7 days
 async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAmount: number, penaltyAmount: number = 2000) {
+  // Check if penalty check already exists for this user and task
+  const existingCheck = await storage.getPenaltyCheckByUserAndTask(userId, taskId);
+  if (existingCheck) {
+    log(`Penalty check already exists for user ${userId}, task ${taskId}, skipping creation`);
+    return;
+  }
+
   // Store penalty check data
   const penaltyCheck = {
     userId,
     taskId,
-    rewardAmount,
+    rewardAmount: rewardAmount.toString(),
+    penaltyAmount: penaltyAmount.toString(),
     checkDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
-    penaltyAmount: penaltyAmount, // 2000 hamsters penalty
-    checked: false
+    checked: false,
+    penaltyApplied: false,
+    secondChanceOffered: false,
+    secondChanceUsed: false,
+    createdAt: new Date().toISOString()
   };
 
   // Save to storage
-  await storage.createPenaltyCheck({
-    ...penaltyCheck,
-    rewardAmount: rewardAmount.toString(),
-    penaltyAmount: penaltyAmount.toString(),
-    createdAt: new Date().toISOString()
-  });
+  await storage.createPenaltyCheck(penaltyCheck);
   
   log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days with ${penaltyAmount} hamsters penalty`);
 }
@@ -1882,6 +1893,12 @@ async function checkPendingPenalties() {
     const pendingChecks = await storage.getPendingPenaltyChecks();
     
     for (const check of pendingChecks) {
+      // Skip if penalty was already applied
+      if (check.penaltyApplied) {
+        await storage.updatePenaltyCheck(check.id, { checked: true });
+        continue;
+      }
+
       const user = await storage.getBotUser(check.userId);
       const task = await storage.getAdTask(check.taskId);
       
@@ -1899,8 +1916,25 @@ async function checkPendingPenalties() {
         const checkDate = new Date(check.checkDate);
         const now = new Date();
         
+        // User unsubscribed - offer second chance if not already offered
+        if (!check.secondChanceOffered) {
+          await bot.sendMessage(user.telegramId, 
+            `⚠️ ВНИМАНИЕ: УГРОЗА ШТРАФА ⚠️\n\n` +
+            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
+            `🎯 У вас есть ОДИН ШАНС избежать штрафа в размере ${check.penaltyAmount} хамяфков!\n\n` +
+            `✅ Подпишитесь заново прямо сейчас:\n${task.link}\n\n` +
+            `⏰ У вас есть время до ${new Date(checkDate).toLocaleString('ru-RU')} для повторной подписки.\n\n` +
+            `❌ Если не подпишетесь - будет списан штраф ${check.penaltyAmount} хамяфков!`
+          );
+          
+          await storage.updatePenaltyCheck(check.id, { secondChanceOffered: true });
+          log(`Second chance offered to user ${user.nickname} for task ${task.title}`);
+          continue;
+        }
+        
+        // Second chance was offered, now check time and apply penalty
         if (now >= checkDate) {
-          // 7 days passed - apply penalty
+          // Apply penalty - 7 days passed and still not subscribed
           const currentHamsters = parseInt(user.hamsters || '0');
           const penaltyAmount = parseInt(check.penaltyAmount);
           const newBalance = Math.max(0, currentHamsters - penaltyAmount);
@@ -1912,53 +1946,45 @@ async function checkPendingPenalties() {
           // Notify user about penalty
           await bot.sendMessage(user.telegramId, 
             `⚠️ ШТРАФ ПРИМЕНЕН ⚠️\n\n` +
-            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n` +
+            `Вы не воспользовались вторым шансом!\n` +
+            `${task.type === 'channel' ? 'Канал' : 'Чат'}: ${task.title}\n` +
             `Штраф: ${check.penaltyAmount} хамяфков\n` +
-            `Ваш баланс: ${newBalance} хамяфков\n\n` +
-            `Вы можете заплатить штраф или подписаться заново, но награду больше не получите!`
+            `Ваш новый баланс: ${newBalance} хамяфков\n\n` +
+            `💡 В следующий раз подписывайтесь заново при получении предупреждения!`
           );
           
           // Notify admin about penalty
           await notifyAdminPenaltyApplied(user, task, penaltyAmount, newBalance);
           
-          log(`Penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
+          log(`Final penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
           
-          // Mark check as completed
-          await storage.updatePenaltyCheck(check.id, { checked: true });
-        } else {
-          // Less than 7 days - immediate penalty
-          const currentHamsters = parseInt(user.hamsters || '0');
-          const penaltyAmount = parseInt(check.penaltyAmount);
-          const newBalance = Math.max(0, currentHamsters - penaltyAmount);
-          
-          await storage.updateBotUser(user.id, {
-            hamsters: newBalance.toString()
+          // Mark as penalty applied and completed
+          await storage.updatePenaltyCheck(check.id, { 
+            checked: true, 
+            penaltyApplied: true 
           });
-          
-          // Notify user about immediate penalty
-          await bot.sendMessage(user.telegramId, 
-            `⚠️ ШТРАФ ЗА РАННЮЮ ОТПИСКУ ⚠️\n\n` +
-            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n` +
-            `Нужно было ждать 7 дней!\n` +
-            `Штраф: ${check.penaltyAmount} хамяфков\n` +
-            `Ваш баланс: ${newBalance} хамяфков\n\n` +
-            `Вы можете подписаться заново, но награду больше не получите!`
-          );
-          
-          // Notify admin about early penalty
-          await notifyAdminPenaltyApplied(user, task, penaltyAmount, newBalance);
-          
-          log(`Early unsubscribe penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
-          
-          // Mark check as completed
-          await storage.updatePenaltyCheck(check.id, { checked: true });
         }
       } else {
-        // User is still subscribed
+        // User is subscribed again - check if they used second chance
+        if (check.secondChanceOffered && !check.secondChanceUsed) {
+          await bot.sendMessage(user.telegramId, 
+            `🎉 ОТЛИЧНО! ШТРАФ ОТМЕНЕН! 🎉\n\n` +
+            `Вы воспользовались вторым шансом и подписались заново на:\n` +
+            `${task.title}\n\n` +
+            `✅ Штраф ${check.penaltyAmount} хамяфков отменен!\n` +
+            `💪 Не отписывайтесь в течение 7 дней, чтобы сохранить награду!`
+          );
+          
+          await storage.updatePenaltyCheck(check.id, { 
+            secondChanceUsed: true 
+          });
+          log(`User ${user.nickname} used second chance for task ${task.title}`);
+        }
+        
+        // Check if 7 days have passed and user is still subscribed - no penalty
         const checkDate = new Date(check.checkDate);
         const now = new Date();
         
-        // If 7 days have passed and user is still subscribed - no penalty
         if (now >= checkDate) {
           log(`User ${user.nickname} completed 7-day period successfully, no penalty applied`);
           await storage.updatePenaltyCheck(check.id, { checked: true });
@@ -2177,7 +2203,7 @@ async function showMyTasks(chatId: number, user: BotUser) {
     
     for (const task of userTasks) {
       const subscribersGot = parseInt(task.subscribersGot || '0');
-      const subscribersNeeded = parseInt(task.subscribersNeeded);
+      const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
       const remainingSubscribers = subscribersNeeded - subscribersGot;
       const isCompleted = remainingSubscribers <= 0;
       
@@ -2225,7 +2251,7 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
     }
 
     const subscribersGot = parseInt(task.subscribersGot || '0');
-    const subscribersNeeded = parseInt(task.subscribersNeeded);
+    const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
     const isCompleted = subscribersGot >= subscribersNeeded;
     
     if (isCompleted) {
@@ -2236,7 +2262,7 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
     }
 
     // Правильный подсчет возврата средств
-    const rewardPerSubscriber = parseInt(task.rewardPerSubscriber);
+    const rewardPerSubscriber = parseInt(task.rewardPerSubscriber || '600');
     const remainingSubscribers = subscribersNeeded - subscribersGot;
     const refundAmount = remainingSubscribers * rewardPerSubscriber;
 
@@ -2283,7 +2309,7 @@ async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) 
     }
 
     const subscribersGot = parseInt(task.subscribersGot || '0');
-    const subscribersNeeded = parseInt(task.subscribersNeeded);
+    const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
     const isCompleted = subscribersGot >= subscribersNeeded;
     
     if (isCompleted) {
@@ -2292,7 +2318,7 @@ async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) 
     }
 
     // Правильно рассчитываем возврат: количество оставшихся подписчиков * цену за подписчика
-    const rewardPerSubscriber = parseInt(task.rewardPerSubscriber);
+    const rewardPerSubscriber = parseInt(task.rewardPerSubscriber || '600');
     const remainingSubscribers = subscribersNeeded - subscribersGot;
     const refundAmount = remainingSubscribers * rewardPerSubscriber;
     const userCurrentBalance = parseInt(user.hamsters || '0');
@@ -2350,14 +2376,14 @@ export async function processWebMessages() {
     
     for (const message of webMessages) {
       try {
-        await bot.sendMessage(message.targetUserId, message.messageText);
+        await bot.sendMessage(message.targetUserId || message.targetChatId, message.messageText);
         
         // Mark as processed
         await storage.markWebMessageAsProcessed(message.id);
         
         // Save the sent message to regular messages table
         await storage.createMessage({
-          telegramChatId: message.targetUserId,
+          telegramChatId: message.targetUserId || message.targetChatId,
           telegramUserId: 'web',
           userName: 'Администратор',
           messageText: message.messageText,

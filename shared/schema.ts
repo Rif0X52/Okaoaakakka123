@@ -57,6 +57,9 @@ export const penaltyChecks = pgTable("penalty_checks", {
   penaltyAmount: text("penalty_amount").notNull(), // Penalty amount (usually 2x reward)
   checkDate: text("check_date").notNull(), // When to check (7 days after subscription)
   checked: boolean("checked").default(false), // Whether check was completed
+  penaltyApplied: boolean("penalty_applied").default(false), // Whether penalty was already applied
+  secondChanceOffered: boolean("second_chance_offered").default(false), // Whether user was offered second chance
+  secondChanceUsed: boolean("second_chance_used").default(false), // Whether user used second chance
   createdAt: text("created_at").notNull(), // When penalty check was created
 });
 
