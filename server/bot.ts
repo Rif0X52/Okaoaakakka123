@@ -2388,13 +2388,13 @@ async function handleRouletteSpin(msg: any) {
     }
 
     // Generate random color (50/50 chance)
-    const winningColor = Math.random() < 0.5 ? 'red' : 'black';
+    const winningColor = Math.random() >= 0.5 ? 'red' : 'black';
     const colorText = winningColor === 'red' ? 'красный' : 'черный';
-    const colorEmoji = winningColor === 'red' ? '🔴' : '⚫';
+    const colorCircle = winningColor === 'red' ? '🔴' : '⚫';
 
     await bot.sendMessage(chatId, 
       `🎰 РУЛЕТКА КРУТИТСЯ... 🎰\n\n` +
-      `${colorEmoji} Выпал ${colorText}! ${colorEmoji}`,
+      `${colorCircle} Выпал ${colorText}! ${colorCircle}`,
       {
         reply_to_message_id: msg.message_id
       }
@@ -2442,7 +2442,7 @@ async function handleRouletteSpin(msg: any) {
 
     // Send results
     let resultText = `🎰 РЕЗУЛЬТАТЫ РУЛЕТКИ 🎰\n\n`;
-    resultText += `${colorEmoji} Выпал: ${colorText} ${colorEmoji}\n\n`;
+    resultText += `${colorCircle} Выпал: ${colorText} ${colorCircle}\n\n`;
 
     if (winners.length > 0) {
       resultText += `🏆 ПОБЕДИТЕЛИ:\n`;
