@@ -430,6 +430,8 @@ export function setupBot() {
           await handleReactionCountInput(chatId, user, text);
         } else if (user.registrationStep === 'awaiting_reaction_proof') {
           await handleReactionProofInput(chatId, user, msg);
+        } else if (user.registrationStep === 'awaiting_reaction_photo') {
+          await handleReactionPhotoInput(chatId, user, msg);
         }
       }
     } catch (error: any) {
@@ -519,6 +521,12 @@ export function setupBot() {
           break;
         case 'advertise_reaction':
           await startReactionAd(chatId, user);
+          break;
+        case 'reaction_type_1':
+          await handleReactionType(chatId, user, 1);
+          break;
+        case 'reaction_type_2':
+          await handleReactionType(chatId, user, 2);
           break;
         case 'check_admin_rights':
           await checkAdminRights(chatId, user);
@@ -2039,11 +2047,35 @@ async function startChatAd(chatId: number, user: BotUser) {
 }
 
 async function startReactionAd(chatId: number, user: BotUser) {
+  const reactionText = `Реклама реакций
+
+Выберите тип задания на реакцию:
+
+1. Любая реакция - пользователи ставят любую реакцию на ваше сообщение
+2. Реакция на фото - пользователи ставят реакцию на ваше фото
+
+Цена: от 600 до 1500 хамяфков за реакцию`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '😊 Любая реакция', callback_data: 'reaction_type_1' }],
+      [{ text: '📸 Реакция на фото', callback_data: 'reaction_type_2' }],
+      [{ text: '↩️ Назад', callback_data: 'back_to_advertise' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, reactionText, { reply_markup: keyboard });
+}
+
+async function handleReactionType(chatId: number, user: BotUser, reactionType: number) {
   await storage.updateBotUser(user.id, {
-    registrationStep: 'creating_reaction_ad'
+    password: JSON.stringify({ type: 'reaction', reactionType }),
+    registrationStep: reactionType === 1 ? 'creating_reaction_ad' : 'awaiting_reaction_photo'
   });
 
-  const reactionText = `Реклама реакций
+  if (reactionType === 1) {
+    // Type 1: Any reaction on message
+    const messageText = `Любая реакция на сообщение
 
 Отправьте ссылку на сообщение, на которое нужно поставить реакцию.
 
@@ -2055,10 +2087,25 @@ https://t.me/my_channel/123
 
 Эту ссылку получите, нажав "Поделиться" на нужном сообщении в Telegram.`;
 
-  await bot.sendMessage(chatId, reactionText);
+    await bot.sendMessage(chatId, messageText);
+  } else {
+    // Type 2: Reaction on photo
+    const photoText = `Реакция на фото
+
+Отправьте фото, на которое пользователи будут ставить реакцию.
+
+После отправки фото, вы сможете указать цену и количество нужных реакций.`;
+
+    await bot.sendMessage(chatId, photoText);
+  }
 }
 
 async function handleReactionAdInput(chatId: number, user: BotUser, input: string) {
+  const adInfo = JSON.parse(user.password || '{}');
+  
+  // Only handle message link for type 1 (any reaction)
+  if (adInfo.reactionType !== 1) return;
+
   // Validate message link format
   const linkPattern = /^https:\/\/t\.me\/([^\/]+)\/(\d+)$/;
   const match = input.match(linkPattern);
@@ -2079,7 +2126,7 @@ https://t.me/my_channel/123`);
 
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({ 
-      type: 'reaction', 
+      ...adInfo,
       messageLink: input,
       channelName: channelName,
       messageId: messageId
