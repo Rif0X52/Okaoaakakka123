@@ -2589,6 +2589,7 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       // Show message link if available
       if (task.messageLink) {
         earnText += `Тип: Реакция на пост\n`;
+        earnText += `Ссылка: ${task.messageLink}\n`;
       } else if (task.photoFileId) {
         earnText += `Тип: Реакция на фото\n`;
       }
@@ -2601,7 +2602,7 @@ async function showEarnReactions(chatId: number, user: BotUser) {
         // For message link tasks - button to go to post and upload proof
         if (!proofExists) {
           buttons.push([
-            { text: `Поставить реакцию: ${task.messageLink}`, url: task.messageLink },
+            { text: `Поставить реакцию`, url: task.messageLink },
             { text: `Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
         }
