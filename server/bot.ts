@@ -2306,11 +2306,14 @@ async function confirmReactionAd(chatId: number, user: BotUser) {
       creatorId: user.id,
       type: adInfo.reactionType,
       photoFileId: adInfo.photoFileId,
+      messageLink: adInfo.messageLink,
+      channelName: adInfo.channelName,
+      messageId: adInfo.messageId,
       pricePerReaction: adInfo.price.toString(),
       reactionsNeeded: adInfo.count.toString(),
       reactionsGot: '0',
       totalCost: adInfo.totalCost.toString(),
-      status: 'pending_approval', // Initially pending approval by the user
+      status: 'active',
       createdAt: new Date().toISOString()
     });
 
@@ -3469,15 +3472,22 @@ export async function processWebMessages() {
     const webMessages = await storage.getUnprocessedWebMessages();
 
     for (const message of webMessages) {
+      // Skip messages without text or target
+      if (!message.messageText || (!message.targetUserId && !message.targetChatId)) {
+        await storage.markWebMessageAsProcessed(message.id, false);
+        continue;
+      }
+
       try {
-        await bot.sendMessage(message.targetUserId || message.targetChatId, message.messageText);
+        const targetId = message.targetUserId || message.targetChatId;
+        await bot.sendMessage(targetId, message.messageText);
 
         // Mark as processed
         await storage.markWebMessageAsProcessed(message.id);
 
         // Save the sent message to regular messages table
         await storage.createMessage({
-          telegramChatId: message.targetUserId || message.targetChatId,
+          telegramChatId: targetId,
           telegramUserId: 'web',
           userName: 'Администратор',
           messageText: message.messageText,
@@ -3485,9 +3495,9 @@ export async function processWebMessages() {
           isFromBot: true
         });
 
-        log(`Web message sent to ${message.targetUserId}: ${message.messageText}`);
+        log(`Web message sent to ${targetId}: ${message.messageText}`);
       } catch (error) {
-        log(`Error sending web message to ${message.targetUserId}: ${error}`);
+        log(`Error sending web message to ${message.targetUserId || message.targetChatId}: ${error}`);
 
         // Mark as failed
         await storage.markWebMessageAsProcessed(message.id, false);
@@ -3595,11 +3605,14 @@ async function approveReactionProof(chatId: number, taskOwner: BotUser, proofId:
     await storage.updateReactionTask(proof.taskId, { reactionsGot: newReactionsGot.toString() });
 
     // Notify user
-    await bot.sendMessage(proof.userId, 
-      `✅ Ваше доказательство одобрено!\n\n` +
-      `Получено: ${rewardAmount} хамяфков\n` +
-      `Спасибо за выполнение задания!`
-    );
+    const proofUser = await storage.getBotUser(proof.userId);
+    if (proofUser) {
+      await bot.sendMessage(proofUser.telegramId, 
+        `✅ Ваше доказательство одобрено!\n\n` +
+        `Получено: ${rewardAmount} хамяфков\n` +
+        `Спасибо за выполнение задания!`
+      );
+    }
 
     await bot.sendMessage(chatId, `✅ Доказательство одобрено! Пользователь получил ${rewardAmount} хамяфков.`);
 
@@ -3641,7 +3654,10 @@ async function rejectReactionProof(chatId: number, taskOwner: BotUser, proofId: 
       ]
     };
 
-    await bot.sendMessage(proof.userId, appealText, { reply_markup: keyboard });
+    const proofUser = await storage.getBotUser(proof.userId);
+    if (proofUser) {
+      await bot.sendMessage(proofUser.telegramId, appealText, { reply_markup: keyboard });
+    }
 
     await bot.sendMessage(chatId, '❌ Доказательство отклонено. Пользователь уведомлен.');
 
@@ -3704,13 +3720,16 @@ async function adminApproveAppeal(chatId: number, proofId: string) {
     await storage.addHamsters(proof.userId, 1000);
 
     // Notify user
-    await bot.sendMessage(proof.userId,
-      `✅ Ваша апелляция одобрена администратором!
+    const proofUser = await storage.getBotUser(proof.userId);
+    if (proofUser) {
+      await bot.sendMessage(proofUser.telegramId,
+        `✅ Ваша апелляция одобрена администратором!
 
 Получена компенсация: 1000 хамяфков
 
 Спасибо за терпение!`
-    );
+      );
+    }
 
     await bot.sendMessage(chatId, '✅ Апелляция одобрена! Пользователь получил компенсацию 1000 хамяфков.');
 
@@ -3733,11 +3752,14 @@ async function adminRejectAppeal(chatId: number, proofId: string) {
     await storage.updateReactionProof(proofId, { status: 'appeal_rejected' });
 
     // Notify user
-    await bot.sendMessage(proof.userId,
-      `❌ Ваша апелляция отклонена администратором.
+    const proofUser = await storage.getBotUser(proof.userId);
+    if (proofUser) {
+      await bot.sendMessage(proofUser.telegramId,
+        `❌ Ваша апелляция отклонена администратором.
 
 К сожалению, задание признано невыполненным.`
-    );
+      );
+    }
 
     await bot.sendMessage(chatId, '❌ Апелляция отклонена. Пользователь уведомлен.');
 
