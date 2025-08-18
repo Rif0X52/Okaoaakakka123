@@ -69,6 +69,16 @@ export class FileStorage implements IStorage {
   private chatsFile: string;
   private webMessagesFile: string;
 
+  private users: User[] = [];
+  private botUsers: BotUser[] = [];
+  private adTasks: AdTask[] = [];
+  private adSubscriptions: AdSubscription[] = [];
+  private penaltyChecks: PenaltyCheck[] = [];
+  private messages: Message[] = [];
+  private chats: Chat[] = [];
+  private webMessages: any[] = [];
+
+
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
     this.usersFile = join(this.dataDir, 'users.json');
@@ -80,6 +90,7 @@ export class FileStorage implements IStorage {
     this.chatsFile = join(this.dataDir, 'chats.json');
     this.webMessagesFile = join(this.dataDir, 'web_messages.json');
     this.ensureDataDirectory();
+    this.loadData(); // Load data from files
   }
 
   private async ensureDataDirectory(): Promise<void> {
@@ -88,6 +99,17 @@ export class FileStorage implements IStorage {
     } catch (error) {
       console.error('Error creating data directory:', error);
     }
+  }
+
+  private async loadData(): Promise<void> {
+    this.users = await this.readJsonFile<User[]>(this.usersFile, []);
+    this.botUsers = await this.readJsonFile<BotUser[]>(this.botUsersFile, []);
+    this.adTasks = await this.readJsonFile<AdTask[]>(this.adTasksFile, []);
+    this.adSubscriptions = await this.readJsonFile<AdSubscription[]>(this.adSubscriptionsFile, []);
+    this.penaltyChecks = await this.readJsonFile<PenaltyCheck[]>(this.penaltyChecksFile, []);
+    this.messages = await this.readJsonFile<Message[]>(this.messagesFile, []);
+    this.chats = await this.readJsonFile<Chat[]>(this.chatsFile, []);
+    this.webMessages = await this.readJsonFile<any[]>(this.webMessagesFile, []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -109,110 +131,110 @@ export class FileStorage implements IStorage {
   }
 
   private async getUsers(): Promise<User[]> {
-    return await this.readJsonFile(this.usersFile, []);
+    return this.users;
   }
 
   private async saveUsers(users: User[]): Promise<void> {
+    this.users = users;
     await this.writeJsonFile(this.usersFile, users);
   }
 
   async getBotUsers(): Promise<BotUser[]> {
-    return await this.readJsonFile(this.botUsersFile, []);
+    return this.botUsers;
   }
 
   private async saveBotUsers(botUsers: BotUser[]): Promise<void> {
+    this.botUsers = botUsers;
     await this.writeJsonFile(this.botUsersFile, botUsers);
   }
 
   async getAdTasks(): Promise<AdTask[]> {
-    return await this.readJsonFile(this.adTasksFile, []);
+    return this.adTasks;
   }
 
   private async saveAdTasks(adTasks: AdTask[]): Promise<void> {
+    this.adTasks = adTasks;
     await this.writeJsonFile(this.adTasksFile, adTasks);
   }
 
   private async getAdSubscriptions(): Promise<AdSubscription[]> {
-    return await this.readJsonFile(this.adSubscriptionsFile, []);
+    return this.adSubscriptions;
   }
 
   private async saveAdSubscriptions(adSubscriptions: AdSubscription[]): Promise<void> {
+    this.adSubscriptions = adSubscriptions;
     await this.writeJsonFile(this.adSubscriptionsFile, adSubscriptions);
   }
 
   private async getPenaltyChecks(): Promise<PenaltyCheck[]> {
-    return await this.readJsonFile(this.penaltyChecksFile, []);
+    return this.penaltyChecks;
   }
 
   private async savePenaltyChecks(penaltyChecks: PenaltyCheck[]): Promise<void> {
+    this.penaltyChecks = penaltyChecks;
     await this.writeJsonFile(this.penaltyChecksFile, penaltyChecks);
   }
 
   async getMessages(): Promise<Message[]> {
-    return await this.readJsonFile(this.messagesFile, []);
+    return this.messages;
   }
 
   private async saveMessages(messages: Message[]): Promise<void> {
+    this.messages = messages;
     await this.writeJsonFile(this.messagesFile, messages);
   }
 
   async getChats(): Promise<Chat[]> {
-    return await this.readJsonFile(this.chatsFile, []);
+    return this.chats;
   }
 
   private async saveChats(chats: Chat[]): Promise<void> {
+    this.chats = chats;
     await this.writeJsonFile(this.chatsFile, chats);
   }
 
   private async getWebMessages(): Promise<WebMessage[]> {
-    return await this.readJsonFile(this.webMessagesFile, []);
+    return this.webMessages;
   }
 
   private async saveWebMessages(webMessages: WebMessage[]): Promise<void> {
+    this.webMessages = webMessages;
     await this.writeJsonFile(this.webMessagesFile, webMessages);
   }
 
   async getUser(id: string): Promise<User | undefined> {
-    const users = await this.getUsers();
-    return users.find(user => user.id === id);
+    return this.users.find(user => user.id === id);
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    const users = await this.getUsers();
-    return users.find(user => user.username === username);
+    return this.users.find(user => user.username === username);
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const users = await this.getUsers();
     const id = randomUUID();
     const user: User = { ...insertUser, id };
-    users.push(user);
-    await this.saveUsers(users);
+    this.users.push(user);
+    await this.saveUsers(this.users);
     return user;
   }
 
   async getBotUser(id: string): Promise<BotUser | undefined> {
-    const botUsers = await this.getBotUsers();
-    return botUsers.find(user => user.id === id);
+    return this.botUsers.find(user => user.id === id);
   }
 
   async getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined> {
-    const botUsers = await this.getBotUsers();
-    return botUsers.find(user => user.telegramId === telegramId);
+    return this.botUsers.find(user => user.telegramId === telegramId);
   }
 
   async getBotUsersByTelegramId(telegramId: string): Promise<BotUser[]> {
-    const botUsers = await this.getBotUsers();
-    return botUsers.filter(user => user.telegramId === telegramId);
+    return this.botUsers.filter(user => user.telegramId === telegramId);
   }
 
   async getBotUserByNickname(nickname: string): Promise<BotUser | undefined> {
-    const botUsers = await this.getBotUsers();
-    return botUsers.find(user => user.nickname === nickname);
+    return this.botUsers.find(user => user.nickname === nickname);
   }
 
   async createBotUser(insertBotUser: InsertBotUser): Promise<BotUser> {
-    const botUsers = await this.getBotUsers();
     const id = randomUUID();
     const botUser: BotUser = {
       ...insertBotUser,
@@ -228,29 +250,27 @@ export class FileStorage implements IStorage {
       referralCode: null, // Initialize referral code
       referredBy: insertBotUser.referredBy ?? null, // Properly set referredBy
     };
-    botUsers.push(botUser);
-    await this.saveBotUsers(botUsers);
+    this.botUsers.push(botUser);
+    await this.saveBotUsers(this.botUsers);
     return botUser;
   }
 
   async updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined> {
-    const botUsers = await this.getBotUsers();
-    const userIndex = botUsers.findIndex(user => user.id === id);
+    const userIndex = this.botUsers.findIndex(user => user.id === id);
 
     if (userIndex === -1) {
       return undefined;
     }
 
-    const updatedUser: BotUser = { ...botUsers[userIndex], ...updates };
-    botUsers[userIndex] = updatedUser;
-    await this.saveBotUsers(botUsers);
+    const updatedUser: BotUser = { ...this.botUsers[userIndex], ...updates };
+    this.botUsers[userIndex] = updatedUser;
+    await this.saveBotUsers(this.botUsers);
     return updatedUser;
   }
 
   async deleteBotUser(id: string): Promise<boolean> {
-    const botUsers = await this.getBotUsers();
-    const initialLength = botUsers.length;
-    const filteredUsers = botUsers.filter(user => user.id !== id);
+    const initialLength = this.botUsers.length;
+    const filteredUsers = this.botUsers.filter(user => user.id !== id);
 
     if (filteredUsers.length === initialLength) {
       return false; // User not found
@@ -277,8 +297,7 @@ export class FileStorage implements IStorage {
   }
 
   async getBotUserByReferralCode(code: string): Promise<BotUser | null> {
-    const botUsers = await this.getBotUsers();
-    const user = botUsers.find(u => u.referralCode === code);
+    const user = this.botUsers.find(u => u.referralCode === code);
     return user || null;
   }
 
@@ -298,7 +317,6 @@ export class FileStorage implements IStorage {
   }
 
   async createAdTask(insertAdTask: InsertAdTask): Promise<AdTask> {
-    const adTasks = await this.getAdTasks();
     const id = randomUUID();
     const adTask: AdTask = { 
       ...insertAdTask, 
@@ -307,39 +325,35 @@ export class FileStorage implements IStorage {
       rewardPerSubscriber: insertAdTask.rewardPerSubscriber || "600",
       isActive: insertAdTask.isActive ?? true
     };
-    adTasks.push(adTask);
-    await this.saveAdTasks(adTasks);
+    this.adTasks.push(adTask);
+    await this.saveAdTasks(this.adTasks);
     return adTask;
   }
 
   async getActiveAdTasks(): Promise<AdTask[]> {
-    const adTasks = await this.getAdTasks();
-    return adTasks.filter(task => task.isActive && parseInt(task.remainingAmount) > 0);
+    return this.adTasks.filter(task => task.isActive && parseInt(task.remainingAmount) > 0);
   }
 
   async getAdTask(id: string): Promise<AdTask | null> {
-    const adTasks = await this.getAdTasks();
-    return adTasks.find(task => task.id === id) || null;
+    return this.adTasks.find(task => task.id === id) || null;
   }
 
   async updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null> {
-    const adTasks = await this.getAdTasks();
-    const taskIndex = adTasks.findIndex(task => task.id === id);
+    const taskIndex = this.adTasks.findIndex(task => task.id === id);
 
     if (taskIndex === -1) {
       return null;
     }
 
-    const updatedTask: AdTask = { ...adTasks[taskIndex], ...updates };
-    adTasks[taskIndex] = updatedTask;
-    await this.saveAdTasks(adTasks);
+    const updatedTask: AdTask = { ...this.adTasks[taskIndex], ...updates };
+    this.adTasks[taskIndex] = updatedTask;
+    await this.saveAdTasks(this.adTasks);
     return updatedTask;
   }
 
   async deleteAdTask(id: string): Promise<boolean> {
-    const adTasks = await this.getAdTasks();
-    const initialLength = adTasks.length;
-    const filteredTasks = adTasks.filter(task => task.id !== id);
+    const initialLength = this.adTasks.length;
+    const filteredTasks = this.adTasks.filter(task => task.id !== id);
 
     if (filteredTasks.length === initialLength) {
       return false;
@@ -352,7 +366,6 @@ export class FileStorage implements IStorage {
 
 
   async createAdSubscription(insertAdSubscription: InsertAdSubscription): Promise<AdSubscription> {
-    const adSubscriptions = await this.getAdSubscriptions();
     const id = randomUUID();
     const adSubscription: AdSubscription = { 
       ...insertAdSubscription, 
@@ -361,37 +374,33 @@ export class FileStorage implements IStorage {
       rewardClaimed: insertAdSubscription.rewardClaimed ?? false,
       subscribedAt: insertAdSubscription.subscribedAt || null
     };
-    adSubscriptions.push(adSubscription);
-    await this.saveAdSubscriptions(adSubscriptions);
+    this.adSubscriptions.push(adSubscription);
+    await this.saveAdSubscriptions(this.adSubscriptions);
     return adSubscription;
   }
 
   async getAdSubscription(userId: string, taskId: string): Promise<AdSubscription | null> {
-    const adSubscriptions = await this.getAdSubscriptions();
-    return adSubscriptions.find(sub => sub.userId === userId && sub.taskId === taskId) || null;
+    return this.adSubscriptions.find(sub => sub.userId === userId && sub.taskId === taskId) || null;
   }
 
   async updateAdSubscription(id: string, updates: Partial<AdSubscription>): Promise<AdSubscription | null> {
-    const adSubscriptions = await this.getAdSubscriptions();
-    const subIndex = adSubscriptions.findIndex(sub => sub.id === id);
+    const subIndex = this.adSubscriptions.findIndex(sub => sub.id === id);
 
     if (subIndex === -1) {
       return null;
     }
 
-    const updatedSub: AdSubscription = { ...adSubscriptions[subIndex], ...updates };
-    adSubscriptions[subIndex] = updatedSub;
-    await this.saveAdSubscriptions(adSubscriptions);
+    const updatedSub: AdSubscription = { ...this.adSubscriptions[subIndex], ...updates };
+    this.adSubscriptions[subIndex] = updatedSub;
+    await this.saveAdSubscriptions(this.adSubscriptions);
     return updatedSub;
   }
 
   async getUserAdSubscriptions(userId: string): Promise<AdSubscription[]> {
-    const adSubscriptions = await this.getAdSubscriptions();
-    return adSubscriptions.filter(sub => sub.userId === userId);
+    return this.adSubscriptions.filter(sub => sub.userId === userId);
   }
 
   async createPenaltyCheck(insertPenaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck> {
-    const penaltyChecks = await this.getPenaltyChecks();
     const id = randomUUID();
     const penaltyCheck: PenaltyCheck = {
       ...insertPenaltyCheck,
@@ -399,55 +408,50 @@ export class FileStorage implements IStorage {
       checked: insertPenaltyCheck.checked ?? false,
       createdAt: new Date().toISOString()
     };
-    penaltyChecks.push(penaltyCheck);
-    await this.savePenaltyChecks(penaltyChecks);
+    this.penaltyChecks.push(penaltyCheck);
+    await this.savePenaltyChecks(this.penaltyChecks);
     return penaltyCheck;
   }
 
   async getPendingPenaltyChecks(): Promise<PenaltyCheck[]> {
-    const penaltyChecks = await this.getPenaltyChecks();
-    return penaltyChecks.filter(check => !check.checked);
+    return this.penaltyChecks.filter(check => !check.checked);
   }
 
   async updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null> {
-    const penaltyChecks = await this.getPenaltyChecks();
-    const checkIndex = penaltyChecks.findIndex(check => check.id === id);
+    const checkIndex = this.penaltyChecks.findIndex(check => check.id === id);
 
     if (checkIndex === -1) {
       return null;
     }
 
-    const updatedCheck: PenaltyCheck = { ...penaltyChecks[checkIndex], ...updates };
-    penaltyChecks[checkIndex] = updatedCheck;
-    await this.savePenaltyChecks(penaltyChecks);
+    const updatedCheck: PenaltyCheck = { ...this.penaltyChecks[checkIndex], ...updates };
+    this.penaltyChecks[checkIndex] = updatedCheck;
+    await this.savePenaltyChecks(this.penaltyChecks);
     return updatedCheck;
   }
 
   // Message methods
   async createMessage(insertMessage: InsertMessage): Promise<Message> {
-    const messages = await this.getMessages();
     const id = randomUUID();
     const message: Message = {
       ...insertMessage,
       id,
       createdAt: new Date().toISOString()
     };
-    messages.push(message);
-    await this.saveMessages(messages);
+    this.messages.push(message);
+    await this.saveMessages(this.messages);
     return message;
   }
 
   async getMessagesByChat(chatId?: string): Promise<Message[]> {
-    const messages = await this.getMessages();
     if (chatId) {
-      return messages.filter(msg => msg.telegramChatId === chatId);
+      return this.messages.filter(msg => msg.telegramChatId === chatId);
     }
-    return messages;
+    return this.messages;
   }
 
   async getRecentMessages(chatId: string, limit: number = 50): Promise<Message[]> {
-    const messages = await this.readJsonFile(this.messagesFile, []);
-    return messages
+    return this.messages
       .filter(msg => msg.telegramChatId === chatId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, limit)
@@ -456,7 +460,6 @@ export class FileStorage implements IStorage {
 
   // Chat methods
   async createChat(insertChat: InsertChat): Promise<Chat> {
-    const chats = await this.getChats();
     const id = randomUUID();
     const chat: Chat = {
       ...insertChat,
@@ -465,37 +468,30 @@ export class FileStorage implements IStorage {
       lastActivity: new Date().toISOString(),
       createdAt: new Date().toISOString()
     };
-    chats.push(chat);
-    await this.saveChats(chats);
+    this.chats.push(chat);
+    await this.saveChats(this.chats);
     return chat;
   }
 
-  async getChats(): Promise<Chat[]> {
-    return await this.readJsonFile(this.chatsFile, []);
-  }
-
   async getChat(telegramChatId: string): Promise<Chat | null> {
-    const chats = await this.getChats();
-    return chats.find(chat => chat.telegramChatId === telegramChatId) || null;
+    return this.chats.find(chat => chat.telegramChatId === telegramChatId) || null;
   }
 
   async updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null> {
-    const chats = await this.getChats();
-    const chatIndex = chats.findIndex(chat => chat.telegramChatId === telegramChatId);
+    const chatIndex = this.chats.findIndex(chat => chat.telegramChatId === telegramChatId);
 
     if (chatIndex === -1) {
       return null;
     }
 
-    const updatedChat: Chat = { ...chats[chatIndex], ...updates };
-    chats[chatIndex] = updatedChat;
-    await this.saveChats(chats);
+    const updatedChat: Chat = { ...this.chats[chatIndex], ...updates };
+    this.chats[chatIndex] = updatedChat;
+    await this.saveChats(this.chats);
     return updatedChat;
   }
 
   // Web message methods
   async createWebMessage(insertWebMessage: InsertWebMessage): Promise<WebMessage> {
-    const webMessages = await this.getWebMessages();
     const id = randomUUID();
     const webMessage: WebMessage = {
       ...insertWebMessage,
@@ -504,31 +500,29 @@ export class FileStorage implements IStorage {
       sentAt: insertWebMessage.sentAt || null,
       createdAt: new Date().toISOString()
     };
-    webMessages.push(webMessage);
-    await this.saveWebMessages(webMessages);
+    this.webMessages.push(webMessage);
+    await this.saveWebMessages(this.webMessages);
     return webMessage;
   }
 
   async getPendingWebMessages(): Promise<WebMessage[]> {
-    const webMessages = await this.getWebMessages();
-    return webMessages.filter(msg => !msg.sent);
+    return this.webMessages.filter(msg => !msg.sent);
   }
 
   async markWebMessageSent(id: string): Promise<WebMessage | null> {
-    const webMessages = await this.getWebMessages();
-    const msgIndex = webMessages.findIndex(msg => msg.id === id);
+    const msgIndex = this.webMessages.findIndex(msg => msg.id === id);
 
     if (msgIndex === -1) {
       return null;
     }
 
     const updatedMsg: WebMessage = { 
-      ...webMessages[msgIndex], 
+      ...this.webMessages[msgIndex], 
       sent: true, 
       sentAt: new Date().toISOString() 
     };
-    webMessages[msgIndex] = updatedMsg;
-    await this.saveWebMessages(webMessages);
+    this.webMessages[msgIndex] = updatedMsg;
+    await this.saveWebMessages(this.webMessages);
     return updatedMsg;
   }
 }

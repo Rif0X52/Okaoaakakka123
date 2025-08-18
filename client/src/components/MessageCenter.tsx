@@ -127,6 +127,52 @@ export function MessageCenter() {
 
   return (
     <div className="space-y-6">
+      {/* Быстрые шаблоны сообщений */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Быстрые шаблоны</CardTitle>
+          <CardDescription>
+            Нажмите на шаблон, чтобы быстро использовать готовое сообщение
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMessageText("Добро пожаловать в наш бот! 🎉")}
+              data-testid="template-welcome"
+            >
+              Приветствие
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMessageText("Спасибо за использование нашего бота! ❤️")}
+              data-testid="template-thanks"
+            >
+              Благодарность
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMessageText("Бот временно недоступен. Попробуйте позже. 🔧")}
+              data-testid="template-maintenance"
+            >
+              Тех. работы
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMessageText("Если у вас есть вопросы, обратитесь к администратору. 📞")}
+              data-testid="template-support"
+            >
+              Поддержка
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       <Tabs defaultValue="send" className="space-y-6">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="send" data-testid="tab-send-message">
@@ -165,6 +211,29 @@ export function MessageCenter() {
                 {selectedRecipient === "user" && (
                   <div>
                     <label className="text-sm font-medium mb-2 block">Пользователь</label>
+                    
+                    {/* Быстрый доступ к активным пользователям */}
+                    <div className="mb-3">
+                      <div className="text-xs text-gray-500 mb-2">Недавно активные:</div>
+                      <div className="flex flex-wrap gap-1">
+                        {users
+                          .filter(user => user.isRegistered)
+                          .slice(0, 6)
+                          .map((user) => (
+                          <Button
+                            key={user.id}
+                            variant={selectedUserId === user.telegramId ? "default" : "outline"}
+                            size="sm"
+                            className="text-xs h-7"
+                            onClick={() => setSelectedUserId(user.telegramId)}
+                            data-testid={`quick-user-${user.id}`}
+                          >
+                            {user.nickname || user.firstName || `@${user.username}` || 'Пользователь'}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+
                     <Select value={selectedUserId} onValueChange={setSelectedUserId}>
                       <SelectTrigger data-testid="select-user">
                         <SelectValue placeholder="Выберите пользователя" />
@@ -212,11 +281,23 @@ export function MessageCenter() {
                     placeholder="Введите ваше сообщение..."
                     value={messageText}
                     onChange={(e) => setMessageText(e.target.value)}
-                    rows={4}
+                    rows={5}
+                    className="resize-none"
                     data-testid="textarea-message"
                   />
-                  <div className="text-sm text-gray-500 mt-1">
-                    Символов: {messageText.length}
+                  <div className="flex justify-between items-center text-sm text-gray-500 mt-1">
+                    <span>Символов: {messageText.length}</span>
+                    <div className="space-x-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setMessageText("")}
+                        disabled={!messageText}
+                        className="text-xs h-6 px-2"
+                      >
+                        Очистить
+                      </Button>
+                    </div>
                   </div>
                 </div>
 
