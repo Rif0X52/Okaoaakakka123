@@ -201,7 +201,7 @@ export function setupBot() {
 
     try {
       const user = await storage.getBotUserByTelegramId(telegramId);
-      
+
       if (!user || !user.isRegistered) {
         await bot.sendMessage(chatId, 'Вы не зарегистрированы в боте. Используйте /start для регистрации.');
         return;
@@ -438,8 +438,6 @@ export function setupBot() {
           await handleReactionCountInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_proof') {
           await handleReactionProofInput(Number(chatId), user, msg);
-        } else if (user.registrationStep === 'awaiting_reaction_photo') {
-          await handleReactionPhotoInput(Number(chatId), user, msg);
         } else if (user.registrationStep && user.registrationStep.startsWith('awaiting_reaction_proof_')) {
           await handleReactionProofInput(Number(chatId), user, msg);
         }
@@ -647,7 +645,7 @@ export function setupBot() {
           else if (data.startsWith('donate_')) {
             await handleDonateStars(chatId, data);
           }
-          
+
           // Handle reaction proof upload
           else if (data.startsWith('upload_reaction_proof_')) {
             const taskId = data.replace('upload_reaction_proof_', '');
@@ -2144,7 +2142,7 @@ https://t.me/my_channel/123
 
 async function handleReactionAdInput(chatId: number, user: BotUser, input: string) {
   const adInfo = JSON.parse(user.password || '{}');
-  
+
   // Only handle message link for type 1 (any reaction)
   if (adInfo.reactionType !== 1) return;
 
@@ -2167,7 +2165,7 @@ https://t.me/my_channel/123`);
   const messageId = match[2];
 
   await storage.updateBotUser(user.id, {
-    password: JSON.stringify({ 
+    password: JSON.stringify({
       ...adInfo,
       messageLink: input,
       channelName: channelName,
@@ -2389,7 +2387,7 @@ async function uploadReactionProof(chatId: number, user: BotUser, taskId: string
     });
 
     let proofText = `📸 Отправка доказательства реакции\n\n`;
-    
+
     if (task.messageLink) {
       proofText += `🔗 Ссылка на пост:\n${task.messageLink}\n\n`;
       proofText += `📱 Пошаговая инструкция:\n\n`;
@@ -2410,7 +2408,7 @@ async function uploadReactionProof(chatId: number, user: BotUser, taskId: string
     } else {
       proofText += `Отправьте скриншот с вашей реакцией как фото.\n\n`;
     }
-    
+
     proofText += `\n💰 Награда: ${task.pricePerReaction} хамяфков`;
 
     const keyboard = task.messageLink ? {
@@ -2441,7 +2439,7 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
   }
 
   const taskId = taskIdMatch[1];
-  
+
   // Check if message contains photo
   if (!msg.photo || msg.photo.length === 0) {
     await bot.sendMessage(chatId, `Пожалуйста, отправьте скриншот в виде фото!
@@ -2459,7 +2457,7 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
   try {
     // Check if user already submitted proof for this task
     const existingProof = await storage.getReactionProofByUserAndTask(user.id, taskId);
-    
+
     if (existingProof && existingProof.status === 'pending') {
       await bot.sendMessage(chatId, 'Вы уже отправили доказательство для этого задания. Ожидайте проверки.');
       await storage.updateBotUser(user.id, { registrationStep: 'none' });
@@ -2477,21 +2475,21 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
     await storage.updateBotUser(user.id, { registrationStep: 'none' });
 
     const task = await storage.getReactionTask(taskId);
-    
+
     await bot.sendMessage(chatId, `Скриншот получен и отправлен владельцу задания!
 
 Ожидайте проверки. Владелец задания рассмотрит ваше доказательство.
 
 Что дальше:
 • Если одобрит - вы получите ${task?.pricePerReaction || 600} хамяфков
-• Если отклонит - вы сможете подать апелляцию  
+• Если отклонит - вы сможете подать апелляцию
 • Если нет ответа 24 часа - автоматически получите 2000 хамяфков компенсации
 
 Спасибо за участие!`);
 
     // Notify task owner for review
     await notifyTaskOwnerForReactionReview(user, taskId, photoFileId, proof.id);
-    
+
     // Notify admin about new proof
     await notifyAdminReactionProofForReview(user, taskId, photoFileId, proof.id);
 
@@ -2506,7 +2504,7 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
   }
 }
 
-async function reviewReactionProof(chatId: number, user: BotUser, taskId: string, proofId: string, action: string) {
+async function reviewReactionProof(chatId: number, user: BotUser, taskId: string, action: string) {
   try {
     const proof = await storage.getReactionProof(proofId);
     if (!proof || proof.status !== 'pending') {
@@ -2515,8 +2513,8 @@ async function reviewReactionProof(chatId: number, user: BotUser, taskId: string
     }
 
     const task = await storage.getReactionTask(taskId);
-    if (!task) {
-      await bot.sendMessage(chatId, 'Задание не найдено.');
+    if (!task || task.creatorId !== user.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для проверки этого задания.');
       return;
     }
 
@@ -2598,7 +2596,7 @@ async function showEarnReactions(chatId: number, user: BotUser) {
 
       earnText += `💰 Награда: ${task.pricePerReaction} хамяфков\n`;
       earnText += `📊 Осталось мест: ${remainingReactions}\n`;
-      
+
       // Show message link if available with clear instructions
       if (task.messageLink) {
         earnText += `🔗 Тип: Реакция на пост\n`;
@@ -2615,19 +2613,17 @@ async function showEarnReactions(chatId: number, user: BotUser) {
         earnText += `3️⃣ Сделайте скриншот\n`;
         earnText += `4️⃣ Отправьте скриншот\n`;
       }
-      
+
       earnText += `\n`;
 
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);
 
       if (task.messageLink) {
-        // For message link tasks - prominent button to go to post
+        // For message link tasks - button to go to post and upload proof
         if (!proofExists) {
           buttons.push([
-            { text: '🔗 Открыть пост и поставить реакцию', url: task.messageLink }
-          ]);
-          buttons.push([
-            { text: `📸 Отправить скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
+            { text: `🔗 Открыть пост: ${task.messageLink}`, url: task.messageLink },
+            { text: `📸 Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
         }
       } else if (task.photoFileId) {
@@ -3539,7 +3535,7 @@ setInterval(processWebMessages, 3000); // Check every 3 seconds
 // Admin menu functions
 async function showAdminMenu(chatId: number) {
   const appealedProofs = await storage.getAppealedReactionProofs();
-  
+
   const adminText = `🔧 Админ панель
 
 Доступные действия:
@@ -3575,7 +3571,7 @@ async function showAppeals(chatId: number) {
     for (const proof of appealedProofs.slice(0, 10)) {
       const user = await storage.getBotUser(proof.userId);
       const task = await storage.getReactionTask(proof.taskId);
-      
+
       appealsText += `👤 ${user?.nickname || 'Неизвестен'}\n`;
       appealsText += `💰 Задание: ${task?.pricePerReaction || 600} хамяфков\n`;
       appealsText += `📅 ${new Date(proof.appealedAt || '').toLocaleDateString('ru-RU')}\n\n`;
@@ -3632,14 +3628,14 @@ async function approveReactionProof(chatId: number, taskOwner: BotUser, proofId:
     // Notify user
     const proofUser = await storage.getBotUser(proof.userId);
     if (proofUser) {
-      await bot.sendMessage(proofUser.telegramId, 
+      await bot.sendMessage(proofUser.telegramId,
         `✅ Ваше доказательство одобрено!\n\n` +
         `Получено: ${rewardAmount} хамяфков\n` +
         `Спасибо за выполнение задания!`
       );
     }
 
-    await bot.sendMessage(chatId, `✅ Доказательство одобрено! Пользователь получил ${rewardAmount} хамяфков.`);
+    await bot.sendMessage(chatId, '✅ Доказательство одобрено! Пользователь получил ' + rewardAmount + ' хамяфков.');
 
     log(`Reaction proof approved: ${proofId} by task owner ${taskOwner.nickname}`);
   } catch (error) {
@@ -3707,12 +3703,12 @@ async function submitAppeal(chatId: number, user: BotUser, proofId: string) {
     }
 
     // Update proof status to appealed
-    await storage.updateReactionProof(proofId, { 
+    await storage.updateReactionProof(proofId, {
       status: 'appealed',
       appealedAt: new Date().toISOString()
     });
 
-    await bot.sendMessage(chatId, 
+    await bot.sendMessage(chatId,
       `📝 Апелляция подана!
 
 Ваше доказательство отправлено на рассмотрение администратору.
@@ -3748,11 +3744,9 @@ async function adminApproveAppeal(chatId: number, proofId: string) {
     const proofUser = await storage.getBotUser(proof.userId);
     if (proofUser) {
       await bot.sendMessage(proofUser.telegramId,
-        `✅ Ваша апелляция одобрена администратором!
-
-Получена компенсация: 1000 хамяфков
-
-Спасибо за терпение!`
+        `✅ Ваша апелляция одобрена администратором!\n\n` +
+        `Получена компенсация: 1000 хамяфков\n\n` +
+        `Спасибо за терпение!`
       );
     }
 
@@ -3872,7 +3866,7 @@ async function scheduleAutoCompensation(proofId: string, userId: string, amount:
 async function checkAutoCompensations() {
   try {
     const pendingCompensations = await storage.getPendingAutoCompensations();
-    
+
     for (const compensation of pendingCompensations) {
       const scheduledDate = new Date(compensation.scheduledFor);
       const now = new Date();
@@ -3880,14 +3874,14 @@ async function checkAutoCompensations() {
       if (now >= scheduledDate) {
         // Check if proof is still pending (not reviewed)
         const proof = await storage.getReactionProof(compensation.proofId);
-        
+
         if (proof && proof.status === 'pending') {
           // Apply auto-compensation
           await storage.addHamsters(compensation.userId, parseInt(compensation.amount));
-          
+
           // Mark as processed
           await storage.updateAutoCompensation(compensation.id, { processed: true });
-          
+
           // Update proof status
           await storage.updateReactionProof(compensation.proofId, { status: 'auto_compensated' });
 
