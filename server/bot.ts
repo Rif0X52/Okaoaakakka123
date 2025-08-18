@@ -470,6 +470,9 @@ export function setupBot() {
         case 'claim_bonus':
           await handleBonusClaim(telegramId, chatId);
           break;
+        case 'donate_menu':
+          await showDonateMenu(chatId);
+          break;
         default:
           // Handle account switching
           if (data.startsWith('switch_to_')) {
@@ -499,6 +502,10 @@ export function setupBot() {
           // Handle task deletion cancellation
           else if (data.startsWith('cancel_delete_task_')) {
             await showMyTasks(chatId, user);
+          }
+          // Handle donate star options
+          else if (data.startsWith('donate_')) {
+            await handleDonateStars(chatId, data);
           }
 
           break;
@@ -694,7 +701,8 @@ ID: ${user.telegramId}
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Дополнительно', callback_data: 'additional_menu' }],
-      [{ text: bonusStatus.available ? '🎁 Бонус (2500)' : `🎁 Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }]
+      [{ text: bonusStatus.available ? '🎁 Бонус (2500)' : `🎁 Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }],
+      [{ text: '⭐ Донат', callback_data: 'donate_menu' }]
     ]
   };
 
@@ -1094,6 +1102,81 @@ async function switchToAccount(chatId: number, telegramId: string, accountId: st
     log(`Error switching accounts: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при переключении аккаунта.');
   }
+}
+
+async function handleDonateStars(chatId: number, callbackData: string) {
+  let starsAmount = '';
+  let hamsters = '';
+  
+  if (callbackData === 'donate_15_stars') {
+    starsAmount = '15';
+    hamsters = '60,000';
+  } else if (callbackData === 'donate_25_stars') {
+    starsAmount = '25'; 
+    hamsters = '120,000';
+  } else if (callbackData === 'donate_50_stars') {
+    starsAmount = '50';
+    hamsters = '180,000';
+  }
+
+  const donateInstructions = `⭐ Пожертвование ${starsAmount} звёзд
+
+Вы выбрали: ${starsAmount} ⭐ = ${hamsters} хамяфков
+
+📋 Инструкция по оплате:
+
+1. Перейдите в личные сообщения с @cat1010
+2. Отправьте ${starsAmount} звёзд администратору
+3. Обязательно напишите ваш никнейм в боте
+4. Дождитесь подтверждения и получения хамяфков
+
+⚠️ ВАЖНО: 
+• Указывайте точный никнейм из профиля бота
+• Не забудьте написать администратору после отправки звёзд
+• Хамяфки будут зачислены после проверки платежа
+
+💫 Спасибо за поддержку проекта!`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '💬 Написать @cat1010', url: 'https://t.me/cat1010' }],
+      [{ text: '↩️ Назад к вариантам', callback_data: 'donate_menu' }],
+      [{ text: '🏠 В профиль', callback_data: 'back_to_profile' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, donateInstructions, { reply_markup: keyboard });
+}
+
+async function showDonateMenu(chatId: number) {
+  const donateText = `⭐ Пожертвования звёздами ⭐
+
+Поддержите проект и получите хамяфки!
+
+Выберите сумму пожертвования:
+
+15 ⭐ = 60,000 хамяфков
+25 ⭐ = 120,000 хамяфков  
+50 ⭐ = 180,000 хамяфков
+
+💫 Как донатить:
+1. Выберите нужную сумму ниже
+2. Отправьте звёзды администратору @cat1010
+3. Администратор выдаст вам хамяфки
+
+⚠️ Важно: После отправки звёзд напишите администратору ваш никнейм в боте для получения хамяфков!`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '15 ⭐ (60k хамяфков)', callback_data: 'donate_15_stars' }],
+      [{ text: '25 ⭐ (120k хамяфков)', callback_data: 'donate_25_stars' }],
+      [{ text: '50 ⭐ (180k хамяфков)', callback_data: 'donate_50_stars' }],
+      [{ text: '💬 Связаться с @cat1010', url: 'https://t.me/cat1010' }],
+      [{ text: '↩️ Назад к профилю', callback_data: 'back_to_profile' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, donateText, { reply_markup: keyboard });
 }
 
 async function showReferralLink(chatId: number, user: BotUser) {
