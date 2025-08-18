@@ -214,6 +214,24 @@ export function setupBot() {
     }
   });
 
+  // Handle /admin_menu command for admins
+  bot.onText(/\/admin_menu/, async (msg) => {
+    const chatId = msg.chat.id;
+    const telegramId = msg.from?.id.toString() || '';
+
+    if (telegramId !== ADMIN_ID) {
+      await bot.sendMessage(chatId, 'У вас нет прав для доступа к админ панели.');
+      return;
+    }
+
+    try {
+      await showAdminMenu(chatId);
+    } catch (error: any) {
+      log(`Error handling /admin_menu command: ${error}`);
+      await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
+    }
+  });
+
   // Handle /start command
   bot.onText(/\/start(.*)/, async (msg, match) => {
     const chatId = msg.chat.id;
@@ -564,6 +582,9 @@ export function setupBot() {
         case 'back_to_advertise':
           await showAdvertiseMenu(chatId, user);
           break;
+        case 'view_appeals':
+          await showAppeals(chatId);
+          break;
         case 'login_account':
           await startLogin(chatId);
           break;
@@ -640,13 +661,28 @@ export function setupBot() {
             const taskId = data.replace('upload_reaction_proof_', '');
             await uploadReactionProof(chatId, user, taskId);
           }
-          // Handle reaction proof review
-          else if (data.startsWith('review_reaction_proof_')) {
-            const parts = data.split('_');
-            const taskId = parts[3];
-            const proofId = parts[4];
-            const action = parts[2]; // approve or reject
-            await reviewReactionProof(chatId, user, taskId, proofId, action);
+          // Handle reaction proof review by task owner
+          else if (data.startsWith('approve_proof_')) {
+            const proofId = data.replace('approve_proof_', '');
+            await approveReactionProof(chatId, user, proofId);
+          }
+          else if (data.startsWith('reject_proof_')) {
+            const proofId = data.replace('reject_proof_', '');
+            await rejectReactionProof(chatId, user, proofId);
+          }
+          // Handle appeals
+          else if (data.startsWith('appeal_proof_')) {
+            const proofId = data.replace('appeal_proof_', '');
+            await submitAppeal(chatId, user, proofId);
+          }
+          // Handle admin appeal review
+          else if (data.startsWith('admin_approve_appeal_')) {
+            const proofId = data.replace('admin_approve_appeal_', '');
+            await adminApproveAppeal(chatId, proofId);
+          }
+          else if (data.startsWith('admin_reject_appeal_')) {
+            const proofId = data.replace('admin_reject_appeal_', '');
+            await adminRejectAppeal(chatId, proofId);
           }
 
           break;
@@ -2347,7 +2383,7 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
   }
 
   try {
-    await storage.createReactionProof({
+    const proof = await storage.createReactionProof({
       taskId,
       userId: user.id,
       proofPhotoId: photoFileId,
@@ -2357,10 +2393,24 @@ async function handleReactionProofInput(chatId: number, user: BotUser, msg: any)
 
     await storage.updateBotUser(user.id, { registrationStep: 'none' });
 
-    await bot.sendMessage(chatId, `Скриншот отправлен на проверку!`);
+    const task = await storage.getReactionTask(taskId);
+    
+    await bot.sendMessage(chatId, `✅ Скриншот отправлен владельцу задания!
 
-    // Notify admin for review
-    await notifyAdminReactionProofForReview(user, taskId, photoFileId);
+⏳ Ожидайте проверки. Владелец задания рассмотрит ваше доказательство.
+
+📋 Что дальше:
+• Если одобрит - вы получите ${task?.pricePerReaction || 600} хамяфков
+• Если отклонит - вы сможете подать апелляцию
+• Если нет ответа 24 часа - автоматически получите 2000 хамяфков компенсации
+
+Спасибо за участие!`);
+
+    // Notify task owner for review
+    await notifyTaskOwnerForReactionReview(user, taskId, photoFileId, proof.id);
+
+    // Schedule auto-compensation after 24 hours
+    await scheduleAutoCompensation(proof.id, user.id, 2000);
 
   } catch (error) {
     log(`Error uploading reaction proof: ${error}`);
@@ -3360,6 +3410,378 @@ export async function processWebMessages() {
 
 // Start periodic web message processing
 setInterval(processWebMessages, 3000); // Check every 3 seconds
+
+// Admin menu functions
+async function showAdminMenu(chatId: number) {
+  const appealedProofs = await storage.getAppealedReactionProofs();
+  
+  const adminText = `🔧 Админ панель
+
+Доступные действия:
+
+• Апелляции: ${appealedProofs.length} ожидают рассмотрения
+• Статистика пользователей
+• Управление заданиями`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: `📋 Апелляции (${appealedProofs.length})`, callback_data: 'view_appeals' }],
+      [{ text: '📊 Статистика', callback_data: 'view_stats' }],
+      [{ text: '🔙 Закрыть', callback_data: 'close_admin' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, adminText, { reply_markup: keyboard });
+}
+
+async function showAppeals(chatId: number) {
+  try {
+    const appealedProofs = await storage.getAppealedReactionProofs();
+
+    if (appealedProofs.length === 0) {
+      await bot.sendMessage(chatId, '📋 Апелляции\n\nНет активных апелляций для рассмотрения.');
+      return;
+    }
+
+    let appealsText = `📋 Апелляции (${appealedProofs.length})\n\n`;
+
+    const buttons = [];
+
+    for (const proof of appealedProofs.slice(0, 10)) {
+      const user = await storage.getBotUser(proof.userId);
+      const task = await storage.getReactionTask(proof.taskId);
+      
+      appealsText += `👤 ${user?.nickname || 'Неизвестен'}\n`;
+      appealsText += `💰 Задание: ${task?.pricePerReaction || 600} хамяфков\n`;
+      appealsText += `📅 ${new Date(proof.appealedAt || '').toLocaleDateString('ru-RU')}\n\n`;
+
+      // Send photo
+      if (proof.proofImageUrl) {
+        await bot.sendPhoto(chatId, proof.proofImageUrl, {
+          caption: `Апелляция от ${user?.nickname}\nЗадание: ${task?.pricePerReaction || 600} хамяфков`
+        });
+      }
+
+      buttons.push([
+        { text: `✅ Одобрить (${user?.nickname})`, callback_data: `admin_approve_appeal_${proof.id}` },
+        { text: `❌ Отклонить (${user?.nickname})`, callback_data: `admin_reject_appeal_${proof.id}` }
+      ]);
+    }
+
+    buttons.push([{ text: '🔙 Назад', callback_data: 'admin_menu' }]);
+
+    const keyboard = { inline_keyboard: buttons };
+    await bot.sendMessage(chatId, appealsText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing appeals: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при загрузке апелляций.');
+  }
+}
+
+// Reaction proof review functions
+async function approveReactionProof(chatId: number, taskOwner: BotUser, proofId: string) {
+  try {
+    const proof = await storage.getReactionProof(proofId);
+    if (!proof) {
+      await bot.sendMessage(chatId, 'Доказательство не найдено.');
+      return;
+    }
+
+    const task = await storage.getReactionTask(proof.taskId);
+    if (!task || task.creatorId !== taskOwner.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для проверки этого задания.');
+      return;
+    }
+
+    // Update proof status
+    await storage.updateReactionProof(proofId, { status: 'approved' });
+
+    // Award user
+    const rewardAmount = parseInt(task.pricePerReaction || '600');
+    await storage.addHamsters(proof.userId, rewardAmount);
+
+    // Update task progress
+    const newReactionsGot = parseInt(task.reactionsGot || '0') + 1;
+    await storage.updateReactionTask(proof.taskId, { reactionsGot: newReactionsGot.toString() });
+
+    // Notify user
+    await bot.sendMessage(proof.userId, 
+      `✅ Ваше доказательство одобрено!\n\n` +
+      `Получено: ${rewardAmount} хамяфков\n` +
+      `Спасибо за выполнение задания!`
+    );
+
+    await bot.sendMessage(chatId, `✅ Доказательство одобрено! Пользователь получил ${rewardAmount} хамяфков.`);
+
+    log(`Reaction proof approved: ${proofId} by task owner ${taskOwner.nickname}`);
+  } catch (error) {
+    log(`Error approving reaction proof: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при одобрении доказательства.');
+  }
+}
+
+async function rejectReactionProof(chatId: number, taskOwner: BotUser, proofId: string) {
+  try {
+    const proof = await storage.getReactionProof(proofId);
+    if (!proof) {
+      await bot.sendMessage(chatId, 'Доказательство не найдено.');
+      return;
+    }
+
+    const task = await storage.getReactionTask(proof.taskId);
+    if (!task || task.creatorId !== taskOwner.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для проверки этого задания.');
+      return;
+    }
+
+    // Update proof status
+    await storage.updateReactionProof(proofId, { status: 'rejected' });
+
+    // Notify user with appeal option
+    const appealText = `❌ Ваше доказательство отклонено владельцем задания.
+
+🔄 Вы можете подать апелляцию, если считаете, что задание выполнено правильно.
+
+При подаче апелляции ваше доказательство будет рассмотрено администратором.`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '📝 Подать апелляцию', callback_data: `appeal_proof_${proofId}` }],
+        [{ text: '❌ Закрыть', callback_data: 'close_appeal' }]
+      ]
+    };
+
+    await bot.sendMessage(proof.userId, appealText, { reply_markup: keyboard });
+
+    await bot.sendMessage(chatId, '❌ Доказательство отклонено. Пользователь уведомлен.');
+
+    log(`Reaction proof rejected: ${proofId} by task owner ${taskOwner.nickname}`);
+  } catch (error) {
+    log(`Error rejecting reaction proof: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при отклонении доказательства.');
+  }
+}
+
+async function submitAppeal(chatId: number, user: BotUser, proofId: string) {
+  try {
+    const proof = await storage.getReactionProof(proofId);
+    if (!proof || proof.userId !== user.id) {
+      await bot.sendMessage(chatId, 'Доказательство не найдено или у вас нет прав на апелляцию.');
+      return;
+    }
+
+    if (proof.status !== 'rejected') {
+      await bot.sendMessage(chatId, 'Апелляция возможна только для отклоненных доказательств.');
+      return;
+    }
+
+    // Update proof status to appealed
+    await storage.updateReactionProof(proofId, { 
+      status: 'appealed',
+      appealedAt: new Date().toISOString()
+    });
+
+    await bot.sendMessage(chatId, 
+      `📝 Апелляция подана!
+
+Ваше доказательство отправлено на рассмотрение администратору.
+
+⏳ Ожидайте результата рассмотрения.`
+    );
+
+    // Notify admin
+    await notifyAdminAboutAppeal(user, proofId);
+
+    log(`Appeal submitted: ${proofId} by user ${user.nickname}`);
+  } catch (error) {
+    log(`Error submitting appeal: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при подаче апелляции.');
+  }
+}
+
+async function adminApproveAppeal(chatId: number, proofId: string) {
+  try {
+    const proof = await storage.getReactionProof(proofId);
+    if (!proof) {
+      await bot.sendMessage(chatId, 'Доказательство не найдено.');
+      return;
+    }
+
+    // Update proof status
+    await storage.updateReactionProof(proofId, { status: 'appeal_approved' });
+
+    // Award compensation of 1000 hamsters
+    await storage.addHamsters(proof.userId, 1000);
+
+    // Notify user
+    await bot.sendMessage(proof.userId,
+      `✅ Ваша апелляция одобрена администратором!
+
+Получена компенсация: 1000 хамяфков
+
+Спасибо за терпение!`
+    );
+
+    await bot.sendMessage(chatId, '✅ Апелляция одобрена! Пользователь получил компенсацию 1000 хамяфков.');
+
+    log(`Appeal approved by admin: ${proofId}, compensation: 1000 hamsters`);
+  } catch (error) {
+    log(`Error approving appeal: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при одобрении апелляции.');
+  }
+}
+
+async function adminRejectAppeal(chatId: number, proofId: string) {
+  try {
+    const proof = await storage.getReactionProof(proofId);
+    if (!proof) {
+      await bot.sendMessage(chatId, 'Доказательство не найдено.');
+      return;
+    }
+
+    // Update proof status
+    await storage.updateReactionProof(proofId, { status: 'appeal_rejected' });
+
+    // Notify user
+    await bot.sendMessage(proof.userId,
+      `❌ Ваша апелляция отклонена администратором.
+
+К сожалению, задание признано невыполненным.`
+    );
+
+    await bot.sendMessage(chatId, '❌ Апелляция отклонена. Пользователь уведомлен.');
+
+    log(`Appeal rejected by admin: ${proofId}`);
+  } catch (error) {
+    log(`Error rejecting appeal: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при отклонении апелляции.');
+  }
+}
+
+// Notification functions
+async function notifyTaskOwnerForReactionReview(user: BotUser, taskId: string, photoFileId: string, proofId: string) {
+  try {
+    const task = await storage.getReactionTask(taskId);
+    if (!task) return;
+
+    const taskOwner = await storage.getBotUser(task.creatorId);
+    if (!taskOwner) return;
+
+    const reviewText = `📋 Новое доказательство реакции!
+
+👤 От пользователя: ${user.nickname}
+💰 Награда: ${task.pricePerReaction} хамяфков
+
+Проверьте доказательство и примите решение:`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '✅ Одобрить', callback_data: `approve_proof_${proofId}` }],
+        [{ text: '❌ Отклонить', callback_data: `reject_proof_${proofId}` }]
+      ]
+    };
+
+    await bot.sendPhoto(taskOwner.telegramId, photoFileId, {
+      caption: reviewText,
+      reply_markup: keyboard
+    });
+
+    log(`Task owner notified for reaction review: ${taskOwner.nickname} for proof ${proofId}`);
+  } catch (error) {
+    log(`Error notifying task owner: ${error}`);
+  }
+}
+
+async function notifyAdminAboutAppeal(user: BotUser, proofId: string) {
+  try {
+    const proof = await storage.getReactionProof(proofId);
+    const task = await storage.getReactionTask(proof.taskId);
+
+    const adminMessage = `📝 Новая апелляция!
+
+👤 Пользователь: ${user.nickname} (${user.telegramId})
+💰 Задание: ${task?.pricePerReaction || 600} хамяфков
+📅 Дата: ${new Date().toLocaleString('ru-RU')}
+
+Доказательство пользователя было отклонено владельцем задания.
+Требуется рассмотрение администратором.
+
+Используйте /admin_menu для просмотра всех апелляций.`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notified about appeal: ${proofId} from user ${user.nickname}`);
+  } catch (error) {
+    log(`Error notifying admin about appeal: ${error}`);
+  }
+}
+
+// Auto-compensation system
+async function scheduleAutoCompensation(proofId: string, userId: string, amount: number) {
+  // Store auto-compensation data
+  const autoCompensation = {
+    proofId,
+    userId,
+    amount: amount.toString(),
+    scheduledFor: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // 24 hours from now
+    processed: false,
+    createdAt: new Date().toISOString()
+  };
+
+  await storage.createAutoCompensation(autoCompensation);
+  log(`Auto-compensation scheduled for proof ${proofId} in 24 hours: ${amount} hamsters`);
+}
+
+// Check for auto-compensations (run every hour)
+async function checkAutoCompensations() {
+  try {
+    const pendingCompensations = await storage.getPendingAutoCompensations();
+    
+    for (const compensation of pendingCompensations) {
+      const scheduledDate = new Date(compensation.scheduledFor);
+      const now = new Date();
+
+      if (now >= scheduledDate) {
+        // Check if proof is still pending (not reviewed)
+        const proof = await storage.getReactionProof(compensation.proofId);
+        
+        if (proof && proof.status === 'pending') {
+          // Apply auto-compensation
+          await storage.addHamsters(compensation.userId, parseInt(compensation.amount));
+          
+          // Mark as processed
+          await storage.updateAutoCompensation(compensation.id, { processed: true });
+          
+          // Update proof status
+          await storage.updateReactionProof(compensation.proofId, { status: 'auto_compensated' });
+
+          // Notify user
+          const user = await storage.getBotUser(compensation.userId);
+          if (user) {
+            await bot.sendMessage(user.telegramId,
+              `⏰ Автоматическая компенсация!
+
+Владелец задания не рассмотрел ваше доказательство в течение 24 часов.
+
+Получена компенсация: ${compensation.amount} хамяфков
+
+Спасибо за терпение!`
+            );
+          }
+
+          log(`Auto-compensation applied: ${compensation.amount} hamsters to user ${compensation.userId}`);
+        } else {
+          // Proof was reviewed, mark compensation as processed
+          await storage.updateAutoCompensation(compensation.id, { processed: true });
+        }
+      }
+    }
+  } catch (error) {
+    log(`Error checking auto-compensations: ${error}`);
+  }
+}
+
+// Start auto-compensation checking (run every hour)
+setInterval(checkAutoCompensations, 60 * 60 * 1000); // Check every hour
 
 // Start penalty checking (run every 3 seconds)
 setInterval(checkPendingPenalties, 3 * 1000); // Check every 3 seconds

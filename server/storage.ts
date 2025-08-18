@@ -810,6 +810,42 @@ export class FileStorage implements IStorage {
   async hasReactionProofForUser(userId: string, taskId: string): Promise<boolean> {
     return this.reactionSubmissions.some(sub => sub.userId === userId && sub.taskId === taskId);
   }
+
+  // Auto-compensation methods
+  async createAutoCompensation(compensation: any): Promise<any> {
+    const id = randomUUID();
+    const autoCompensation = {
+      ...compensation,
+      id,
+      processed: compensation.processed || false,
+      createdAt: compensation.createdAt || new Date().toISOString()
+    };
+    
+    // Store in web messages for now (we can create a separate file if needed)
+    this.webMessages.push(autoCompensation);
+    await this.saveWebMessages(this.webMessages);
+    return autoCompensation;
+  }
+
+  async getPendingAutoCompensations(): Promise<any[]> {
+    return this.webMessages.filter(msg => 
+      msg.proofId && !msg.processed && msg.scheduledFor
+    );
+  }
+
+  async updateAutoCompensation(id: string, updates: any): Promise<any | null> {
+    const compIndex = this.webMessages.findIndex(comp => comp.id === id);
+    if (compIndex === -1) return null;
+
+    const updatedComp = { ...this.webMessages[compIndex], ...updates };
+    this.webMessages[compIndex] = updatedComp;
+    await this.saveWebMessages(this.webMessages);
+    return updatedComp;
+  }
+
+  async getAppealedReactionProofs(): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissions.filter(sub => sub.status === "appealed");
+  }
 }
 
 export const storage = new FileStorage();
