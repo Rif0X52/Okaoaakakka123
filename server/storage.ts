@@ -71,6 +71,18 @@ export interface IStorage {
   getPendingReactionSubmissions(): Promise<ReactionSubmission[]>;
   getAppealedReactionSubmissions(): Promise<ReactionSubmission[]>;
   updateReactionSubmission(id: string, updates: Partial<ReactionSubmission>): Promise<ReactionSubmission | null>;
+
+  // Reaction task methods
+  createReactionTask(task: any): Promise<any>;
+  getReactionTask(id: string): Promise<any | null>;
+  updateReactionTask(id: string, updates: any): Promise<any | null>;
+  getPendingReactionTasks(excludeUserId?: string): Promise<any[]>;
+
+  // Reaction proof methods
+  createReactionProof(proof: any): Promise<any>;
+  getReactionProof(id: string): Promise<any | null>;
+  updateReactionProof(id: string, updates: any): Promise<any | null>;
+  hasReactionProofForUser(userId: string, taskId: string): Promise<boolean>;
 }
 
 export class FileStorage implements IStorage {
@@ -644,6 +656,157 @@ export class FileStorage implements IStorage {
     this.reactionSubmissions[subIndex] = updatedSub;
     await this.saveReactionSubmissions(this.reactionSubmissions);
     return updatedSub;
+  }
+
+  // Reaction task methods
+  async createReactionTask(task: any): Promise<any> {
+    const id = randomUUID();
+    const reactionTask = {
+      ...task,
+      id,
+      createdAt: task.createdAt || new Date().toISOString()
+    };
+    
+    // Store reaction tasks as ad tasks with special type
+    const adTask: AdTask = {
+      id,
+      creatorId: task.creatorId,
+      type: 'reaction',
+      title: `Реакция ${task.type === 1 ? 'любая' : 'на фото'}`,
+      link: '',
+      subscribersNeeded: task.reactionsNeeded || '0',
+      subscribersGot: task.reactionsGot || '0',
+      rewardPerSubscriber: task.pricePerReaction || '600',
+      remainingAmount: task.totalCost || '0',
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      channelId: task.photoFileId || null,
+      messageId: null,
+      postMessage: null
+    };
+    
+    this.adTasks.push(adTask);
+    await this.saveAdTasks(this.adTasks);
+    return reactionTask;
+  }
+
+  async getReactionTask(id: string): Promise<any | null> {
+    const task = this.adTasks.find(task => task.id === id && task.type === 'reaction');
+    if (!task) return null;
+    
+    return {
+      id: task.id,
+      creatorId: task.creatorId,
+      type: task.channelId ? 2 : 1, // 1 for any reaction, 2 for photo reaction
+      photoFileId: task.channelId,
+      pricePerReaction: task.rewardPerSubscriber,
+      reactionsNeeded: task.subscribersNeeded,
+      reactionsGot: task.subscribersGot,
+      totalCost: task.remainingAmount,
+      status: task.isActive ? 'active' : 'inactive',
+      title: task.title,
+      createdAt: task.createdAt
+    };
+  }
+
+  async updateReactionTask(id: string, updates: any): Promise<any | null> {
+    const taskIndex = this.adTasks.findIndex(task => task.id === id && task.type === 'reaction');
+    if (taskIndex === -1) return null;
+
+    const updatedAdTask = {
+      ...this.adTasks[taskIndex],
+      subscribersGot: updates.reactionsGot || this.adTasks[taskIndex].subscribersGot,
+      isActive: updates.status !== 'completed'
+    };
+
+    this.adTasks[taskIndex] = updatedAdTask;
+    await this.saveAdTasks(this.adTasks);
+    
+    return this.getReactionTask(id);
+  }
+
+  async getPendingReactionTasks(excludeUserId?: string): Promise<any[]> {
+    const reactionTasks = this.adTasks.filter(task => 
+      task.type === 'reaction' && 
+      task.isActive && 
+      parseInt(task.remainingAmount || '0') > 0 &&
+      (!excludeUserId || task.creatorId !== excludeUserId)
+    );
+
+    return reactionTasks.map(task => ({
+      id: task.id,
+      creatorId: task.creatorId,
+      type: task.channelId ? 2 : 1,
+      photoFileId: task.channelId,
+      pricePerReaction: task.rewardPerSubscriber,
+      reactionsNeeded: task.subscribersNeeded,
+      reactionsGot: task.subscribersGot,
+      totalCost: task.remainingAmount,
+      status: 'active',
+      title: task.title,
+      createdAt: task.createdAt
+    }));
+  }
+
+  // Reaction proof methods
+  async createReactionProof(proof: any): Promise<any> {
+    const id = randomUUID();
+    const reactionProof = {
+      ...proof,
+      id,
+      createdAt: proof.createdAt || new Date().toISOString()
+    };
+    
+    // Store as reaction submission
+    const submission: ReactionSubmission = {
+      id,
+      taskId: proof.taskId,
+      userId: proof.userId,
+      proofImageUrl: proof.proofPhotoId,
+      status: proof.status || 'pending',
+      submittedAt: new Date().toISOString(),
+      reviewedAt: null,
+      appealedAt: null,
+      reviewNote: null
+    };
+    
+    this.reactionSubmissions.push(submission);
+    await this.saveReactionSubmissions(this.reactionSubmissions);
+    return reactionProof;
+  }
+
+  async getReactionProof(id: string): Promise<any | null> {
+    const submission = this.reactionSubmissions.find(sub => sub.id === id);
+    if (!submission) return null;
+    
+    return {
+      id: submission.id,
+      taskId: submission.taskId,
+      userId: submission.userId,
+      proofPhotoId: submission.proofImageUrl,
+      status: submission.status,
+      createdAt: submission.submittedAt
+    };
+  }
+
+  async updateReactionProof(id: string, updates: any): Promise<any | null> {
+    const subIndex = this.reactionSubmissions.findIndex(sub => sub.id === id);
+    if (subIndex === -1) return null;
+
+    const updatedSub = {
+      ...this.reactionSubmissions[subIndex],
+      status: updates.status || this.reactionSubmissions[subIndex].status,
+      reviewedAt: updates.status ? new Date().toISOString() : this.reactionSubmissions[subIndex].reviewedAt
+    };
+
+    this.reactionSubmissions[subIndex] = updatedSub;
+    await this.saveReactionSubmissions(this.reactionSubmissions);
+    
+    return this.getReactionProof(id);
+  }
+
+  async hasReactionProofForUser(userId: string, taskId: string): Promise<boolean> {
+    return this.reactionSubmissions.some(sub => sub.userId === userId && sub.taskId === taskId);
   }
 }
 
