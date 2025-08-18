@@ -509,6 +509,9 @@ export function setupBot() {
         case 'confirm_post_view_ad':
           await confirmPostViewAd(chatId, user);
           break;
+        case 'confirm_reaction_ad':
+          await confirmReactionAd(chatId, user);
+          break;
         case 'cancel_ad':
           await showAdvertiseMenu(chatId, user);
           break;
@@ -603,15 +606,7 @@ export function setupBot() {
           else if (data.startsWith('donate_')) {
             await handleDonateStars(chatId, data);
           }
-          // Handle reaction ad confirmation
-          else if (data.startsWith('confirm_reaction_ad_')) {
-            const taskId = data.replace('confirm_reaction_ad_', '');
-            await confirmReactionAd(chatId, user, taskId);
-          }
-          // Handle reaction ad cancellation
-          else if (data.startsWith('cancel_reaction_ad_')) {
-            await showAdvertiseMenu(chatId, user);
-          }
+          
           // Handle reaction proof upload
           else if (data.startsWith('upload_reaction_proof_')) {
             const taskId = data.replace('upload_reaction_proof_', '');
@@ -2142,10 +2137,9 @@ async function handleReactionCountInput(chatId: number, user: BotUser, countText
   confirmationMessage += `Средства (${totalCost} хамяфков) будут списаны с вашего баланса после подтверждения.\n\n`;
   confirmationMessage += `Вам нужно будет предоставить доказательства выполнения задания (скриншот с реакцией).`;
 
-
   const keyboard = {
     inline_keyboard: [
-      [{ text: 'Подтвердить и создать задание', callback_data: `confirm_reaction_ad_${taskId}` }],
+      [{ text: 'Подтвердить и создать задание', callback_data: 'confirm_reaction_ad' }],
       [{ text: 'Отменить', callback_data: 'cancel_ad' }]
     ]
   };
@@ -2153,7 +2147,7 @@ async function handleReactionCountInput(chatId: number, user: BotUser, countText
   await bot.sendMessage(chatId, confirmationMessage, { reply_markup: keyboard });
 }
 
-async function confirmReactionAd(chatId: number, user: BotUser, taskId: string) {
+async function confirmReactionAd(chatId: number, user: BotUser) {
   try {
     const adInfo = JSON.parse(user.password || '{}');
 
