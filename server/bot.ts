@@ -297,6 +297,12 @@ export function setupBot() {
 
       if (!user) return;
 
+      // Handle forwarded messages for post view ads (only in private chats)
+      if (msg.chat.type === 'private' && msg.forward_from_chat && user.registrationStep === 'awaiting_post_message') {
+        await handleForwardedMessage(Number(chatId), user, msg);
+        return;
+      }
+
       // In group chats, only handle hamsters transfer and balance check
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
         // Check for balance request (just "х")
@@ -382,6 +388,15 @@ export function setupBot() {
           await handleChannelAdInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_ad_chat') {
           await handleChatAdInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'creating_post_view') {
+          await handlePostViewInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'awaiting_post_message') {
+          // Handle forwarded messages for post view
+          return;
+        } else if (user.registrationStep === 'awaiting_post_price') {
+          await handlePostPriceInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'awaiting_post_views') {
+          await handlePostViewsInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_price') {
           await handleAdPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
@@ -470,11 +485,17 @@ export function setupBot() {
         case 'advertise_chat':
           await startChatAd(chatId, user);
           break;
+        case 'advertise_post_view':
+          await startPostViewAd(chatId, user);
+          break;
         case 'check_admin_rights':
           await checkAdminRights(chatId, user);
           break;
         case 'confirm_ad':
           await confirmAdCreation(chatId, user);
+          break;
+        case 'confirm_post_view_ad':
+          await confirmPostViewAd(chatId, user);
           break;
         case 'cancel_ad':
           await showAdvertiseMenu(chatId, user);
@@ -487,6 +508,9 @@ export function setupBot() {
           break;
         case 'earn_chats':
           await showEarnChats(chatId, user);
+          break;
+        case 'earn_post_views':
+          await showEarnPostViews(chatId, user);
           break;
         case 'back_to_main':
           await showMainMenu(chatId, user.nickname);
@@ -535,6 +559,16 @@ export function setupBot() {
           else if (data.startsWith('check_')) {
             const taskId = data.replace('check_', '');
             await checkSubscription(chatId, user, taskId);
+          }
+          // Handle post view viewing
+          else if (data.startsWith('view_post_')) {
+            const taskId = data.replace('view_post_', '');
+            await viewPost(chatId, user, taskId);
+          }
+          // Handle next post
+          else if (data.startsWith('next_post_')) {
+            const taskId = data.replace('next_post_', '');
+            await showNextPost(chatId, user, taskId);
           }
           // Handle task deletion
           else if (data.startsWith('delete_task_')) {
@@ -1343,13 +1377,13 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 
 Каналы - подписывайтесь на каналы и получайте хамяфки
 Чаты - присоединяйтесь к чатам и зарабатывайте
-
-Награда за каждую подписку: 600 хамяфков`;
+Просмотр постов - просматривайте посты за 100-500 хамяфков`;
 
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Каналы', callback_data: 'earn_channels' }],
       [{ text: 'Чаты', callback_data: 'earn_chats' }],
+      [{ text: 'Просмотр постов', callback_data: 'earn_post_views' }],
       [{ text: 'Назад', callback_data: 'back_to_main' }]
     ]
   };
@@ -1444,6 +1478,52 @@ async function showEarnChannels(chatId: number, user: BotUser) {
     log(`Error showing earn channels: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при загрузке каналов.');
   }
+}
+
+async function showEarnPostViews(chatId: number, user: BotUser) {
+  const availableTasks = await storage.getActiveAdTasks();
+  const availablePostViews = availableTasks.filter(task => 
+    task.type === 'post_view' && 
+    task.creatorId !== user.id && 
+    parseInt(task.remainingAmount || '0') > 0
+  );
+
+  let earnText = `Просмотр постов\n\nДоступные задания:\n\n`;
+
+  if (availablePostViews.length === 0) {
+    earnText += `Пока нет доступных заданий на просмотр постов.\n\nПроверьте позже!`;
+    
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
+    return;
+  }
+
+  const buttons = [];
+
+  for (const task of availablePostViews.slice(0, 10)) {
+    const remainingViews = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+    if (remainingViews <= 0) continue;
+
+    earnText += `${task.title}\n`;
+    earnText += `Награда: ${task.rewardPerSubscriber} хамяфек\n`;
+    earnText += `Осталось мест: ${remainingViews}\n\n`;
+
+    buttons.push([
+      { text: `+${task.rewardPerSubscriber}`, callback_data: `view_post_${task.id}` },
+      { text: 'Следующий', callback_data: `next_post_${task.id}` }
+    ]);
+  }
+
+  buttons.push([{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]);
+
+  const keyboard = { inline_keyboard: buttons };
+
+  await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
 }
 
 async function showEarnChats(chatId: number, user: BotUser) {
@@ -1617,6 +1697,112 @@ async function showSubscriptionCheck(chatId: number, user: BotUser, task: AdTask
   await bot.sendMessage(chatId, checkText, { reply_markup: keyboard });
 }
 
+async function viewPost(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+    if (!task || !task.isActive || task.type !== 'post_view') {
+      await bot.sendMessage(chatId, 'Это задание больше не доступно.');
+      return;
+    }
+
+    // Check if user already viewed this post
+    const existingSubscription = await storage.getAdSubscription(user.id, taskId);
+    if (existingSubscription?.rewardClaimed) {
+      await bot.sendMessage(chatId, 'Вы уже просмотрели этот пост!');
+      return;
+    }
+
+    // Check if task still has budget
+    const rewardAmount = parseInt(task.rewardPerSubscriber || '100');
+    if (parseInt(task.remainingAmount || '0') < rewardAmount) {
+      await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
+      return;
+    }
+
+    // Forward or send the post content
+    if (task.channelId && task.messageId) {
+      try {
+        // Try to forward the original message
+        await bot.forwardMessage(chatId, task.channelId, parseInt(task.messageId));
+      } catch (error) {
+        // If forward fails, send the text content
+        await bot.sendMessage(chatId, task.postMessage || 'Содержимое поста недоступно');
+      }
+    } else {
+      // Send the saved post message
+      await bot.sendMessage(chatId, task.postMessage || 'Содержимое поста недоступно');
+    }
+
+    // Wait 2 seconds as requested
+    setTimeout(async () => {
+      // Reward the user after 2 seconds
+      if (!existingSubscription) {
+        // Create subscription record
+        await storage.createAdSubscription({
+          userId: user.id,
+          taskId: taskId,
+          subscribed: true,
+          rewardClaimed: true,
+          subscribedAt: new Date().toISOString()
+        });
+      } else {
+        // Update existing subscription
+        await storage.updateAdSubscription(existingSubscription.id, {
+          subscribed: true,
+          rewardClaimed: true,
+          subscribedAt: new Date().toISOString()
+        });
+      }
+
+      // Give reward to user
+      await storage.addHamsters(user.id, rewardAmount);
+
+      // Update task statistics
+      const newViewsGot = parseInt(task.subscribersGot || '0') + 1;
+      const newRemainingAmount = parseInt(task.remainingAmount || '0') - rewardAmount;
+
+      await storage.updateAdTask(taskId, {
+        subscribersGot: newViewsGot.toString(),
+        remainingAmount: newRemainingAmount.toString(),
+        isActive: newRemainingAmount > 0
+      });
+
+      // Notify user about reward
+      await bot.sendMessage(chatId, 
+        `✅ Пост просмотрен!\n\n` +
+        `Вы получили ${rewardAmount} хамяфек!\n\n` +
+        `Спасибо за участие!`
+      );
+
+      // Notify task creator
+      const taskCreator = await storage.getBotUser(task.creatorId);
+      if (taskCreator) {
+        await bot.sendMessage(taskCreator.telegramId, 
+          `Новый просмотр поста!\n\n` +
+          `${task.title}\n` +
+          `Просмотров: ${newViewsGot}/${task.subscribersNeeded}\n` +
+          `Остаток бюджета: ${newRemainingAmount} хамяфков`
+        );
+      }
+
+      // Show next post automatically after 2 seconds
+      setTimeout(() => {
+        showEarnPostViews(chatId, user);
+      }, 1000);
+
+    }, 2000); // 2 second delay as requested
+
+  } catch (error) {
+    log(`Error viewing post: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при просмотре поста.');
+  }
+}
+
+async function showNextPost(chatId: number, user: BotUser, currentTaskId: string) {
+  // Simply show the post views menu again
+  await showEarnPostViews(chatId, user);
+}
+
 async function checkSubscription(chatId: number, user: BotUser, taskId: string) {
   try {
     const task = await storage.getAdTask(taskId);
@@ -1727,17 +1913,37 @@ async function showAdvertiseMenu(chatId: number, user: BotUser) {
 
 Выберите тип для рекламы:
 
-Цена за подписчика: от 600 до 2000 хамяфек
-Вы указываете цену за одного подписчика и количество нужных подписчиков`;
+Канал/Чат: от 600 до 2000 хамяфек за подписчика
+Просмотр постов: от 100 до 500 хамяфек за просмотр`;
 
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Рекламировать канал', callback_data: 'advertise_channel' }],
-      [{ text: 'Рекламировать чат', callback_data: 'advertise_chat' }]
+      [{ text: 'Рекламировать чат', callback_data: 'advertise_chat' }],
+      [{ text: 'Просмотр постов', callback_data: 'advertise_post_view' }]
     ]
   };
 
   await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
+}
+
+async function startPostViewAd(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'creating_post_view'
+  });
+
+  const postText = `Просмотр постов
+
+Отправьте ссылку на ваш канал откуда будет пересылаться пост:
+
+• @channel_name  
+• https://t.me/channel_name
+
+Пример: @my_channel
+
+ВАЖНО: Не нужны права администратора. Просто отправьте ссылку на канал.`;
+
+  await bot.sendMessage(chatId, postText);
 }
 
 async function startChannelAd(chatId: number, user: BotUser) {
@@ -1811,6 +2017,25 @@ async function handleChannelAdInput(chatId: number, user: BotUser, link: string)
   );
 }
 
+async function handlePostViewInput(chatId: number, user: BotUser, link: string) {
+  if (!isValidTelegramLink(link)) {
+    await bot.sendMessage(chatId, 'Неверный формат ссылки. Используйте @channel_name или https://t.me/channel_name');
+    return;
+  }
+
+  // Store channel info for post view
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({ type: 'post_view', link }),
+    registrationStep: 'awaiting_post_message'
+  });
+
+  await bot.sendMessage(chatId, 
+    `Канал: ${link}\n\n` +
+    `Теперь перешлите любой пост из этого канала, который хотите рекламировать.\n\n` +
+    `Просто перешлите сообщение из канала сюда →`
+  );
+}
+
 async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
   if (!isValidTelegramLink(link)) {
     await bot.sendMessage(chatId, 'Неверный формат ссылки. Используйте @chat_name или https://t.me/chat_name');
@@ -1843,6 +2068,123 @@ async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
         ]
       }
     }
+  );
+}
+
+async function handleForwardedMessage(chatId: number, user: BotUser, msg: any) {
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.link) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Save the forwarded message information
+    const postData = {
+      ...adInfo,
+      messageText: msg.text || msg.caption || 'Медиа сообщение',
+      messageId: msg.forward_from_message_id,
+      channelId: msg.forward_from_chat?.id,
+      channelTitle: msg.forward_from_chat?.title
+    };
+
+    await storage.updateBotUser(user.id, {
+      password: JSON.stringify(postData),
+      registrationStep: 'awaiting_post_price'
+    });
+
+    await bot.sendMessage(chatId, 
+      `✅ Пост сохранен!\n\n` +
+      `Канал: ${adInfo.link}\n` +
+      `Сообщение: "${postData.messageText.substring(0, 100)}${postData.messageText.length > 100 ? '...' : ''}"\n\n` +
+      `Теперь установите цену за просмотр (от 100 до 500 хамяфек):\n\n` +
+      `Ваш баланс: ${user.hamsters} хамяфек`
+    );
+  } catch (error) {
+    log(`Error handling forwarded message: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при обработке сообщения. Попробуйте еще раз.');
+    await showAdvertiseMenu(chatId, user);
+  }
+}
+
+async function handlePostPriceInput(chatId: number, user: BotUser, priceText: string) {
+  const price = parseInt(priceText);
+  
+  if (isNaN(price) || price < 100 || price > 500) {
+    await bot.sendMessage(chatId, 'Неверная цена! Укажите цену от 100 до 500 хамяфек за просмотр.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  const updatedAdInfo = { ...adInfo, rewardPerView: price };
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify(updatedAdInfo),
+    registrationStep: 'awaiting_post_views'
+  });
+
+  await bot.sendMessage(chatId, 
+    `Цена за просмотр: ${price} хамяфек\n\n` +
+    `Теперь укажите количество просмотров, которое хотите получить:\n\n` +
+    `Ваш баланс: ${user.hamsters} хамяфек\n` +
+    `(1 просмотр = ${price} хамяфек)`
+  );
+}
+
+async function handlePostViewsInput(chatId: number, user: BotUser, viewsText: string) {
+  const views = parseInt(viewsText);
+  
+  if (isNaN(views) || views < 1) {
+    await bot.sendMessage(chatId, 'Неверное количество просмотров! Укажите число больше 0.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  const rewardPerView = adInfo.rewardPerView || 100;
+  const totalCost = views * rewardPerView;
+  const userBalance = parseInt(user.hamsters || '0');
+
+  if (totalCost > userBalance) {
+    await bot.sendMessage(chatId, 
+      `Недостаточно средств!\n\n` +
+      `Стоимость: ${totalCost} хамяфек\n` +
+      `Ваш баланс: ${userBalance} хамяфек\n` +
+      `Не хватает: ${totalCost - userBalance} хамяфек`
+    );
+    return;
+  }
+
+  // Create confirmation
+  const finalAdInfo = { 
+    ...adInfo, 
+    viewsNeeded: views, 
+    totalCost: totalCost,
+    rewardPerView: rewardPerView
+  };
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify(finalAdInfo),
+    registrationStep: 'none'
+  });
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: 'Подтвердить и оплатить', callback_data: 'confirm_post_view_ad' }],
+      [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, 
+    `Подтверждение рекламы просмотра поста\n\n` +
+    `Канал: ${adInfo.link}\n` +
+    `Пост: "${adInfo.messageText.substring(0, 100)}${adInfo.messageText.length > 100 ? '...' : ''}"\n` +
+    `Цена за просмотр: ${rewardPerView} хамяфек\n` +
+    `Количество просмотров: ${views}\n` +
+    `Общая стоимость: ${totalCost} хамяфек\n\n` +
+    `После подтверждения деньги будут списаны с вашего баланса.`,
+    { reply_markup: keyboard }
   );
 }
 
@@ -2030,6 +2372,75 @@ ${typeText}: ${adInfo.link}
 }
 
 
+
+async function confirmPostViewAd(chatId: number, user: BotUser) {
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.link || !adInfo.viewsNeeded || !adInfo.totalCost) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    const userBalance = parseInt(user.hamsters || '0');
+    const totalCost = parseInt(adInfo.totalCost);
+
+    if (totalCost > userBalance) {
+      await bot.sendMessage(chatId, 'Недостаточно средств для создания рекламы.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Deduct cost from user balance
+    await storage.addHamsters(user.id, -totalCost);
+
+    // Create the post view ad task
+    const taskId = randomUUID();
+    await storage.createAdTask({
+      id: taskId,
+      creatorId: user.id,
+      type: 'post_view',
+      title: `Просмотр поста из ${adInfo.channelTitle || adInfo.link}`,
+      link: adInfo.link,
+      totalAmount: adInfo.totalCost.toString(),
+      remainingAmount: adInfo.totalCost.toString(),
+      subscribersNeeded: adInfo.viewsNeeded.toString(),
+      subscribersGot: '0',
+      rewardPerSubscriber: adInfo.rewardPerView.toString(),
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      postMessage: adInfo.messageText,
+      channelId: adInfo.channelId?.toString(),
+      messageId: adInfo.messageId?.toString()
+    });
+
+    // Reset user state
+    await storage.updateBotUser(user.id, {
+      password: '',
+      registrationStep: 'none'
+    });
+
+    const newBalance = userBalance - totalCost;
+
+    await bot.sendMessage(chatId, 
+      `✅ Реклама просмотра поста создана!\n\n` +
+      `Тип: Просмотр поста\n` +
+      `Канал: ${adInfo.link}\n` +
+      `Цена за просмотр: ${adInfo.rewardPerView} хамяфек\n` +
+      `Нужно просмотров: ${adInfo.viewsNeeded}\n` +
+      `Списано с баланса: ${totalCost} хамяфек\n` +
+      `Ваш баланс: ${newBalance} хамяфек\n\n` +
+      `Ваша реклама теперь доступна в меню "Заработок"!`
+    );
+
+    await showAdvertiseMenu(chatId, user);
+  } catch (error: any) {
+    log(`Error confirming post view ad: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
+    await showAdvertiseMenu(chatId, user);
+  }
+}
 
 async function confirmAdCreation(chatId: number, user: BotUser) {
   try {

@@ -41,15 +41,16 @@ Removed emojis/stickers from bot interface per user request.
   - Choice between creating new account or logging into existing account
   - Nickname validation with Russian/English character support  
   - Password creation with confirmation via inline keyboard buttons
-  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm, login_nickname, login_password, changing_nickname, changing_password, creating_ad_channel, creating_ad_chat, awaiting_ad_price, awaiting_ad_subscribers)
+  - Multi-step state management (awaiting_nickname, awaiting_password, awaiting_password_confirm, login_nickname, login_password, changing_nickname, changing_password, creating_ad_channel, creating_ad_chat, creating_post_view, awaiting_post_message, awaiting_post_price, awaiting_post_views, awaiting_ad_price, awaiting_ad_subscribers)
   - Account deletion with confirmation
   - Login system with nickname and password verification
 - **Advertising System**: 
-  - Two-part system: "Earn" and "Advertise" options
-  - Advertising flow: channel/chat selection, admin permission requirements, custom price-per-subscriber input (600-2000 hamyafki range), subscriber count input, total cost calculation and confirmation
-  - Earning system: task list display (filtered to exclude own tasks), subscription verification, hamyafki rewards based on advertiser's set price
+  - Three-part system: "Channels", "Chats", and "Post Views"
+  - Advertising flow for channels/chats: admin permission requirements, custom price-per-subscriber input (600-2000 hamyafki range), subscriber count input, total cost calculation and confirmation
+  - **Post Views Advertising**: New system for post promotion without admin rights required, price range 100-500 hamyafki per view, forward post from channel, set price and view count, no penalties applied
+  - Earning system: task list display (filtered to exclude own tasks), subscription verification for channels/chats, 2-second post viewing with automatic reward for post views
   - Restriction: Task creators cannot complete their own advertising tasks
-  - Admin permission requirement for subscription verification in channels/chats
+  - Admin permission requirement only for subscription verification in channels/chats (not needed for post views)
   - **Simple Penalty System**: Straightforward anti-unsubscribe system
     - 7-day monitoring period after reward claim
     - Prevention of duplicate penalty checks for same user/task
