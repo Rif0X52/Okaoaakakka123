@@ -300,6 +300,9 @@ export function setupBot() {
         case 'referral_link':
           await showReferralLink(chatId, user);
           break;
+        case 'my_tasks':
+          await showMyTasks(chatId, user);
+          break;
         case 'create_account':
           // Check account limit before allowing new registration
           const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
@@ -370,6 +373,20 @@ export function setupBot() {
           else if (data.startsWith('check_')) {
             const taskId = data.replace('check_', '');
             await checkSubscription(chatId, user, taskId);
+          }
+          // Handle task deletion
+          else if (data.startsWith('delete_task_')) {
+            const taskId = data.replace('delete_task_', '');
+            await deleteUserTask(chatId, user, taskId);
+          }
+          // Handle task deletion confirmation
+          else if (data.startsWith('confirm_delete_task_')) {
+            const taskId = data.replace('confirm_delete_task_', '');
+            await confirmDeleteTask(chatId, user, taskId);
+          }
+          // Handle task deletion cancellation
+          else if (data.startsWith('cancel_delete_task_')) {
+            await showMyTasks(chatId, user);
           }
           break;
       }
@@ -580,7 +597,8 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
-    [{ text: 'Реф ссылка', callback_data: 'referral_link' }]
+    [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
+    [{ text: 'Мои задания', callback_data: 'my_tasks' }]
   ];
 
   // Add create account button if user has less than 3 accounts
@@ -2062,6 +2080,180 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
     log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
   } catch (error) {
     log(`Error sending admin transfer notification: ${error}`);
+  }
+}
+
+// Task Management Functions
+async function showMyTasks(chatId: number, user: BotUser) {
+  try {
+    const userTasks = await storage.getUserAdTasks(user.id);
+    
+    if (userTasks.length === 0) {
+      await bot.sendMessage(chatId, `Мои задания
+      
+У вас пока нет созданных заданий.`);
+      return;
+    }
+
+    let tasksText = `Мои задания
+    
+Ваши созданные задания:
+
+`;
+
+    const buttons = [];
+    
+    for (const task of userTasks) {
+      const subscribersGot = parseInt(task.subscribersGot || '0');
+      const subscribersNeeded = parseInt(task.subscribersNeeded);
+      const remainingSubscribers = subscribersNeeded - subscribersGot;
+      const isCompleted = remainingSubscribers <= 0;
+      
+      tasksText += `📝 ${task.title}\n`;
+      tasksText += `🔗 ${task.link}\n`;
+      tasksText += `👥 Подписчики: ${subscribersGot}/${subscribersNeeded}\n`;
+      tasksText += `💰 Осталось: ${task.remainingAmount} хамяфков\n`;
+      tasksText += `📊 Статус: ${isCompleted ? '✅ Завершено' : '🔄 В процессе'}\n\n`;
+      
+      // Можно удалить только незавершенные задания
+      if (!isCompleted) {
+        buttons.push([{ 
+          text: `🗑 Удалить "${task.title}"`, 
+          callback_data: `delete_task_${task.id}` 
+        }]);
+      }
+    }
+
+    buttons.push([{ text: '↩️ Назад', callback_data: 'additional_menu' }]);
+
+    const keyboard = {
+      inline_keyboard: buttons
+    };
+
+    await bot.sendMessage(chatId, tasksText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing my tasks: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке ваших заданий.');
+  }
+}
+
+async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+    
+    if (!task || task.creatorId !== user.id) {
+      await bot.sendMessage(chatId, 'Задание не найдено или у вас нет прав для его удаления.');
+      return;
+    }
+
+    const subscribersGot = parseInt(task.subscribersGot || '0');
+    const subscribersNeeded = parseInt(task.subscribersNeeded);
+    const isCompleted = subscribersGot >= subscribersNeeded;
+    
+    if (isCompleted) {
+      await bot.sendMessage(chatId, `❌ Нельзя удалить завершенное задание "${task.title}".
+      
+Все подписчики уже выполнили это задание.`);
+      return;
+    }
+
+    // Подсчет возврата средств
+    const totalAmount = parseInt(task.totalAmount);
+    const remainingAmount = parseInt(task.remainingAmount);
+    const refundAmount = remainingAmount;
+
+    const confirmText = `⚠️ Подтвердите удаление задания
+
+📝 Задание: ${task.title}
+🔗 Ссылка: ${task.link}
+👥 Выполнено: ${subscribersGot}/${subscribersNeeded}
+💰 К возврату: ${refundAmount} хамяфков
+
+${subscribersGot > 0 ? `⚠️ Задание частично выполнено! ${subscribersGot} подписчиков уже получили награду.` : ''}
+
+Вы уверены, что хотите удалить это задание?`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: '✅ Да, удалить', callback_data: `confirm_delete_task_${taskId}` },
+          { text: '❌ Отмена', callback_data: `cancel_delete_task_${taskId}` }
+        ]
+      ]
+    };
+
+    await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error deleting user task: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при попытке удалить задание.');
+  }
+}
+
+async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+    
+    if (!task || task.creatorId !== user.id) {
+      await bot.sendMessage(chatId, 'Задание не найдено или у вас нет прав для его удаления.');
+      return;
+    }
+
+    const subscribersGot = parseInt(task.subscribersGot || '0');
+    const subscribersNeeded = parseInt(task.subscribersNeeded);
+    const isCompleted = subscribersGot >= subscribersNeeded;
+    
+    if (isCompleted) {
+      await bot.sendMessage(chatId, `❌ Нельзя удалить завершенное задание "${task.title}".`);
+      return;
+    }
+
+    // Возвращаем оставшиеся средства
+    const refundAmount = parseInt(task.remainingAmount);
+    const userCurrentBalance = parseInt(user.hamsters || '0');
+    const newBalance = userCurrentBalance + refundAmount;
+    
+    // Обновляем баланс пользователя
+    await storage.updateBotUser(user.id, { hamsters: newBalance.toString() });
+    
+    // Помечаем задание как неактивное
+    await storage.updateAdTask(taskId, { isActive: false });
+    
+    // Отправляем подтверждение
+    await bot.sendMessage(chatId, `✅ Задание "${task.title}" успешно удалено!
+
+💰 Возвращено хамяфков: ${refundAmount}
+💳 Ваш новый баланс: ${newBalance} хамяфков
+
+${subscribersGot > 0 ? `📊 Задание было частично выполнено: ${subscribersGot} из ${subscribersNeeded} подписчиков получили награду.` : ''}`);
+
+    // Уведомляем админа
+    await notifyAdminTaskDeletion(user, task, refundAmount, subscribersGot, subscribersNeeded);
+    
+    // Возвращаемся к списку заданий
+    setTimeout(() => showMyTasks(chatId, user), 2000);
+    
+    log(`Task deleted by user: ${task.title} by ${user.nickname}, refund: ${refundAmount}`);
+  } catch (error) {
+    log(`Error confirming task deletion: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при удалении задания. Попробуйте позже.');
+  }
+}
+
+async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount: number, subscribersGot: number, subscribersNeeded: number) {
+  try {
+    const adminMessage = `🗑 Задание удалено пользователем!
+
+👤 Пользователь: ${user.nickname} (${user.telegramId})
+📝 Задание: ${task.title}
+🔗 Ссылка: ${task.link}
+👥 Выполнено: ${subscribersGot}/${subscribersNeeded}
+💰 Возвращено: ${refundAmount} хамяфков
+📅 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for task deletion: ${task.title} by ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin task deletion notification: ${error}`);
   }
 }
 
