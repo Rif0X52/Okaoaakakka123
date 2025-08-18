@@ -23,15 +23,15 @@ async function getBonusStatus(telegramId: string) {
     const lastClaim = user.lastBonusClaim ? parseInt(user.lastBonusClaim) : 0;
     const now = Date.now();
     const timeSinceLastClaim = now - lastClaim;
-    
+
     if (timeSinceLastClaim >= BONUS_COOLDOWN) {
       return { available: true, timeLeft: '' };
     }
-    
+
     const timeLeft = BONUS_COOLDOWN - timeSinceLastClaim;
     const hoursLeft = Math.floor(timeLeft / (60 * 60 * 1000));
     const minutesLeft = Math.floor((timeLeft % (60 * 60 * 1000)) / (60 * 1000));
-    
+
     return {
       available: false,
       timeLeft: `${hoursLeft}ч ${minutesLeft}м`
@@ -45,7 +45,7 @@ async function getBonusStatus(telegramId: string) {
 // Handle bonus claim
 async function handleBonusClaim(telegramId: string, chatId: number) {
   const bonusStatus = await getBonusStatus(telegramId);
-  
+
   if (!bonusStatus.available) {
     await bot.sendMessage(chatId, 
       `❌ Бонус недоступен!\n\n` +
@@ -54,32 +54,32 @@ async function handleBonusClaim(telegramId: string, chatId: number) {
     );
     return;
   }
-  
+
   try {
     const user = await storage.getBotUserByTelegramId(telegramId);
     if (!user) {
       await bot.sendMessage(chatId, 'Ошибка: пользователь не найден');
       return;
     }
-    
+
     const currentHamsters = parseInt(user.hamsters || '0');
     const newBalance = currentHamsters + BONUS_AMOUNT;
     const now = Date.now();
-    
+
     await storage.updateBotUser(user.id, {
       hamsters: newBalance.toString(),
       lastBonusClaim: now.toString()
     });
-    
+
     await bot.sendMessage(chatId, 
       `🎉 БОНУС ПОЛУЧЕН! 🎉\n\n` +
       `💰 Получено: ${BONUS_AMOUNT} хамяфков\n` +
       `💵 Новый баланс: ${newBalance} хамяфков\n\n` +
       `⏰ Следующий бонус через 12 часов!`
     );
-    
+
     log(`User ${user.nickname} claimed bonus: ${BONUS_AMOUNT} hamsters, new balance: ${newBalance}`);
-    
+
   } catch (error) {
     log(`Error claiming bonus: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при получении бонуса. Попробуйте позже.');
@@ -101,36 +101,36 @@ export function setupBot() {
   bot.onText(/\/admin_give_hamsters (\d+) (.+)/, async (msg, match) => {
     const chatId = msg.chat.id;
     const adminId = msg.from?.id.toString() || '';
-    
+
     // Check if user is admin
     if (adminId !== ADMIN_ID) {
       await bot.sendMessage(chatId, 'У вас нет прав для выполнения этой команды.');
       return;
     }
-    
+
     const amountStr = match?.[1];
     const nickname = match?.[2];
-    
+
     if (!amountStr || !nickname) {
       await bot.sendMessage(chatId, 'Неверный формат команды. Используйте: /admin_give_hamsters <сумма> <никнейм>');
       return;
     }
-    
+
     // Handle large numbers properly
     const amount = BigInt(amountStr);
-    
+
     if (amount <= 0) {
       await bot.sendMessage(chatId, 'Неверная сумма. Используйте: /admin_give_hamsters <сумма> <никнейм>');
       return;
     }
-    
+
     try {
       const user = await storage.getBotUserByNickname(nickname);
       if (!user) {
         await bot.sendMessage(chatId, `Пользователь с никнеймом "${nickname}" не найден.`);
         return;
       }
-      
+
       // Set exact balance instead of adding to avoid scientific notation
       const updatedUser = await storage.updateBotUser(user.id, { hamsters: amountStr });
       if (updatedUser) {
@@ -138,7 +138,7 @@ export function setupBot() {
           `Выдано ${amountStr} хамяфков пользователю ${nickname}.\n` +
           `Новый баланс: ${updatedUser.hamsters} хамяфков.`
         );
-        
+
         // Notify user about the bonus
         try {
           await bot.sendMessage(user.telegramId, 
@@ -148,7 +148,7 @@ export function setupBot() {
         } catch (error) {
           // Ignore if can't send private message
         }
-        
+
         log(`Admin gave ${amountStr} hamsters to ${nickname}`);
       } else {
         await bot.sendMessage(chatId, 'Произошла ошибка при выдаче хамяфков.');
@@ -163,29 +163,29 @@ export function setupBot() {
   bot.onText(/\/admin_balance (.+)/, async (msg, match) => {
     const chatId = msg.chat.id;
     const adminId = msg.from?.id.toString() || '';
-    
+
     // Check if user is admin
     if (adminId !== ADMIN_ID) {
       await bot.sendMessage(chatId, 'У вас нет прав для выполнения этой команды.');
       return;
     }
-    
+
     const nickname = match && match[1] ? match[1] : '';
-    
+
     try {
       const user = await storage.getBotUserByNickname(nickname);
       if (!user) {
         await bot.sendMessage(chatId, `Пользователь с никнеймом "${nickname}" не найден.`);
         return;
       }
-      
+
       await bot.sendMessage(chatId, 
         `Баланс пользователя ${nickname}:\n` +
         `${user.hamsters} хамяфков\n` +
         `ID: ${user.telegramId}\n` +
         `Зарегистрирован: ${user.isRegistered ? 'Да' : 'Нет'}`
       );
-      
+
       log(`Admin checked balance for ${nickname}: ${user.hamsters} hamsters`);
     } catch (error) {
       log(`Error in admin balance check: ${error}`);
@@ -304,13 +304,13 @@ export function setupBot() {
           await handleBalanceCheck(msg);
           return;
         }
-        
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
           return;
         }
-        
+
         // Ignore all other messages in group chats
         return;
       }
@@ -322,12 +322,12 @@ export function setupBot() {
           await showProfile(Number(chatId), user);
           return;
         }
-        
+
         if (text === 'Зарабатывать' && user.isRegistered) {
           await showEarnMenu(Number(chatId), user);
           return;
         }
-        
+
         if (text === 'Рекламировать' && user.isRegistered) {
           await showAdvertiseMenu(Number(chatId), user);
           return;
@@ -356,8 +356,6 @@ export function setupBot() {
           await handleAdPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
           await handleAdSubscribersInput(Number(chatId), user, text);
-        } else if (user.registrationStep === 'awaiting_contact') {
-          await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопку "Поделиться контактом" для завершения регистрации.');
         }
       }
     } catch (error: any) {
@@ -391,17 +389,11 @@ export function setupBot() {
         case 'reject_password':
           await rejectPassword(chatId, user);
           break;
-        case 'additional_menu':
-          await showAdditionalMenu(chatId);
-          break;
         case 'change_nickname':
           await startNicknameChange(chatId, user);
           break;
         case 'change_password':
           await startPasswordChange(chatId, user);
-          break;
-        case 'share_contact':
-          await requestContact(chatId);
           break;
         case 'delete_account':
           await confirmDeleteAccount(chatId, user);
@@ -614,67 +606,65 @@ async function handlePasswordInput(chatId: number, user: BotUser, password: stri
     return;
   }
 
-  // Store temporary password and ask for confirmation
+  // Complete registration immediately after password
   await storage.updateBotUser(user.id, {
-    password: password, // Store temporarily
-    registrationStep: 'awaiting_password_confirm'
+    password: password,
+    registrationStep: 'none',
+    isRegistered: true
   });
 
-  const confirmText = `Вы выбрали пароль: "${password}"
+  // Notify admin about new registration
+  await notifyAdminNewUser(user);
 
-Подтвердите, что это именно тот пароль, который вы хотите использовать:`;
+  await bot.sendMessage(chatId, `🎉 Регистрация завершена!
 
-  const keyboard = {
-    inline_keyboard: [
-      [
-        { text: 'Да, подтверждаю', callback_data: 'confirm_password' },
-        { text: 'Нет, изменить', callback_data: 'reject_password' }
-      ]
-    ]
-  };
+Добро пожаловать в наш бот!
 
-  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+Ваши данные:
+• Никнейм: ${user.nickname}
+• Пароль: установлен
+
+Теперь вы можете пользоваться всеми функциями бота!`);
+
+  // Show main menu
+  setTimeout(() => showMainMenu(chatId, user.nickname), 2000);
 }
 
-async function handlePasswordConfirmation(chatId: number, user: BotUser, text: string) {
-  // If user sends text while in confirmation state, ignore it
-  await bot.sendMessage(chatId, 'Пожалуйста, используйте кнопки выше для подтверждения пароля.');
-}
+async function handlePasswordConfirmation(chatId: number, user: BotUser, confirmation: string) {
+  if (confirmation.toLowerCase() === 'да' || confirmation.toLowerCase() === 'yes') {
+    // Complete registration immediately after password confirmation
+    await storage.updateBotUser(user.id, {
+      registrationStep: 'none',
+      isRegistered: true
+    });
 
-async function confirmPassword(chatId: number, user: BotUser) {
-  // Move to contact sharing step
-  await storage.updateBotUser(user.id, {
-    registrationStep: 'awaiting_contact'
-  });
+    // Notify admin about new registration
+    await notifyAdminNewUser(user);
 
-  const contactText = `⚠️ ОБЯЗАТЕЛЬНЫЙ ШАГ ⚠️
+    await bot.sendMessage(chatId, `🎉 Регистрация завершена!
 
-Для завершения регистрации НЕОБХОДИМО поделиться контактом для безопасности.
+Добро пожаловать в наш бот!
 
-Без предоставления контакта регистрация не будет завершена!
+Ваши данные:
+• Никнейм: ${user.nickname}
+• Пароль: подтвержден
 
-Нажмите кнопку ниже чтобы<bos> отправить ваш номер телефона:`;
+Теперь вы можете пользоваться всеми функциями бота!`);
 
-  const keyboard = {
-    keyboard: [
-      [{ text: 'Поделиться контактом', request_contact: true }]
-    ],
-    one_time_keyboard: true,
-    resize_keyboard: true
-  };
+    // Show main menu
+    setTimeout(() => showMainMenu(chatId, user.nickname), 2000);
+  } else {
+    // Reject password, ask for new one
+    await storage.updateBotUser(user.id, {
+      password: null,
+      registrationStep: 'awaiting_password'
+    });
 
-  await bot.sendMessage(chatId, contactText, { reply_markup: keyboard });
-}
+    await bot.sendMessage(chatId, `Пароль отклонен.
 
-async function rejectPassword(chatId: number, user: BotUser) {
-  // Go back to password input
-  await storage.updateBotUser(user.id, {
-    password: null,
-    registrationStep: 'awaiting_password'
-  });
-
-  await bot.sendMessage(chatId, `Хорошо, создайте новый пароль.
+Введите новый пароль для вашего аккаунта.
 Пароль должен содержать минимум 6 символов:`);
+  }
 }
 
 async function showMainMenu(chatId: number, nickname: string) {
@@ -694,7 +684,7 @@ async function showMainMenu(chatId: number, nickname: string) {
 
 async function showProfile(chatId: number, user: BotUser) {
   const hamsters = user.hamsters || '0';
-  
+
   // Check if bonus is available
   const bonusStatus = await getBonusStatus(user.telegramId);
 
@@ -727,7 +717,6 @@ async function showAdditionalMenu(chatId: number) {
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
-    [{ text: 'Поделиться контактом', callback_data: 'share_contact' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }]
   ];
 
@@ -857,93 +846,7 @@ async function requestContact(chatId: number) {
   await bot.sendMessage(chatId, requestText, { reply_markup: keyboard });
 }
 
-// Handle contact sharing
-bot.on('contact', async (msg) => {
-  const chatId = msg.chat.id;
-  const telegramId = msg.from?.id.toString() || '';
-  const contact = msg.contact;
-
-  if (!contact) return;
-
-  try {
-    const user = await storage.getBotUserByTelegramId(telegramId);
-    if (!user) return;
-
-    // Save phone number to user profile
-    await storage.updateBotUser(user.id, {
-      phoneNumber: contact.phone_number
-    });
-
-    // Check if this is during registration
-    if (user.registrationStep === 'awaiting_contact') {
-      // Complete registration
-      await storage.updateBotUser(user.id, {
-        isRegistered: true,
-        registrationStep: 'none'
-      });
-
-      // Handle referral bonus
-      if (user.referredBy) {
-        // Give bonus to referrer (15000 hamsters)
-        await storage.addHamsters(user.referredBy, 15000);
-
-        // Get referrer info for notification
-        const referrer = await storage.getBotUser(user.referredBy);
-        if (referrer) {
-          await bot.sendMessage(referrer.telegramId, `Ваш друг ${user.nickname} зарегистрировался! Вы получили 15000 хамяфков!`);
-
-          // Notify admin about referral bonus
-          await notifyAdminReferralBonus(referrer, user);
-        }
-      }
-
-      // Save contact to separate file for admin
-      await saveContactToFile(user, contact);
-
-      // Send notification to admin
-      await notifyAdmin(user, contact);
-
-      let registrationText = `Регистрация завершена успешно!
-
-Никнейм: ${user.nickname}
-Пароль: создан
-Контакт: ${contact.phone_number}
-Хамяфки: 0
-
-Добро пожаловать в систему!`;
-
-      if (user.referredBy) {
-        registrationText += `\n\nСпасибо за использование реферальной ссылки!`;
-      }
-
-      await bot.sendMessage(chatId, registrationText, {
-        reply_markup: { remove_keyboard: true }
-      });
-
-      // Show main menu after registration
-      setTimeout(() => showMainMenu(chatId, user.nickname), 1500);
-    } else {
-      // Regular contact sharing (not during registration)
-      // Notify admin about contact change
-      await notifyAdminContactChange(user, contact);
-
-      await bot.sendMessage(chatId, `Спасибо за предоставление контакта!
-
-Номер: ${contact.phone_number}
-Имя: ${contact.first_name} ${contact.last_name || ''}
-
-Информация сохранена в профиле.`, {
-        reply_markup: { remove_keyboard: true }
-      });
-
-      // Show profile after contact sharing
-      setTimeout(() => showProfile(chatId, user), 1000);
-    }
-  } catch (error) {
-    log(`Error handling contact: ${error}`);
-    await bot.sendMessage(chatId, 'Произошла ошибка при сохранении контакта.');
-  }
-});
+// Contact sharing removed from registration process
 
 // Delete account functions
 async function confirmDeleteAccount(chatId: number, user: BotUser) {
@@ -1113,7 +1016,7 @@ async function switchToAccount(chatId: number, telegramId: string, accountId: st
 async function handleDonateStars(chatId: number, callbackData: string) {
   let starsAmount = '';
   let hamsters = '';
-  
+
   if (callbackData === 'donate_15_stars') {
     starsAmount = '15';
     hamsters = '60,000';
@@ -1370,10 +1273,10 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 async function showEarnMenu(chatId: number, user: BotUser) {
   try {
     const allTasks = await storage.getActiveAdTasks();
-    
+
     // Filter out tasks created by current user
     const availableTasks = allTasks.filter(task => task.creatorId !== user.id);
-    
+
     if (availableTasks.length === 0) {
       await bot.sendMessage(chatId, `Заработок
 
@@ -1389,22 +1292,22 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 `;
 
     const buttons = [];
-    
+
     // Filter out tasks that user has already completed
     const userSubscriptions = await storage.getUserAdSubscriptions(user.id);
     const completedTaskIds = userSubscriptions
       .filter(sub => sub.rewardClaimed)
       .map(sub => sub.taskId);
-    
+
     const userAvailableTasks = availableTasks.filter(task => !completedTaskIds.includes(task.id));
-    
+
     for (const task of userAvailableTasks.slice(0, 10)) { // Show max 10 tasks
       const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
       if (remainingSubscribers <= 0) continue; // Skip completed tasks
-      
+
       earnText += `Ссылка: ${task.link}\n`;
       earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n\n`;
-      
+
       buttons.push([{ text: `Подписаться`, callback_data: `subscribe_${task.id}` }]);
     }
 
@@ -1442,7 +1345,7 @@ async function subscribeToTask(chatId: number, user: BotUser, taskId: string) {
         await bot.sendMessage(chatId, 'Вы уже выполнили это задание!');
         return;
       }
-      
+
       // Allow re-checking
       await showSubscriptionCheck(chatId, user, task);
       return;
@@ -1466,7 +1369,7 @@ async function subscribeToTask(chatId: number, user: BotUser, taskId: string) {
 
 async function showSubscriptionInstructions(chatId: number, user: BotUser, task: AdTask) {
   const typeText = task.type === 'channel' ? 'канал' : 'чат';
-  
+
   const instructionText = `Подписка на ${typeText}
 
 Ссылка: ${task.link}
@@ -1491,7 +1394,7 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
 
 async function showSubscriptionCheck(chatId: number, user: BotUser, task: AdTask) {
   const typeText = task.type === 'channel' ? 'канал' : 'чат';
-  
+
   const checkText = `Проверка подписки
 
 Ссылка: ${task.link}
@@ -1559,7 +1462,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
       // Update task statistics
       const newSubscribersGot = parseInt(task.subscribersGot || '0') + 1;
       const newRemainingAmount = parseInt(task.remainingAmount || '0') - rewardAmount;
-      
+
       await storage.updateAdTask(taskId, {
         subscribersGot: newSubscribersGot.toString(),
         remainingAmount: newRemainingAmount.toString(),
@@ -1734,7 +1637,7 @@ async function handleChatAdInput(chatId: number, user: BotUser, link: string) {
 async function checkAdminRights(chatId: number, user: BotUser) {
   try {
     const adInfo = JSON.parse(user.password || '{}');
-    
+
     if (!adInfo.type || !adInfo.link) {
       await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
       await showAdvertiseMenu(chatId, user);
@@ -1751,7 +1654,7 @@ async function checkAdminRights(chatId: number, user: BotUser) {
       // Check if bot is admin in the channel/chat
       const botInfo = await bot.getMe();
       const botMember = await bot.getChatMember(chatUsername, botInfo.id);
-      
+
       if (botMember.status === 'administrator') {
         // Bot is admin, proceed to price setting
         await storage.updateBotUser(user.id, {
@@ -1759,7 +1662,7 @@ async function checkAdminRights(chatId: number, user: BotUser) {
         });
 
         const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-        
+
         await bot.sendMessage(chatId, 
           `✅ Права администратора подтверждены!\n\n` +
           `${typeText}: ${adInfo.link}\n\n` +
@@ -1772,7 +1675,7 @@ async function checkAdminRights(chatId: number, user: BotUser) {
     } catch (error: any) {
       // Bot is not admin or channel/chat not found
       const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-      
+
       await bot.sendMessage(chatId, 
         `❌ Бот не является администратором в вашем ${typeText}.\n\n` +
         `Возможные причины:\n` +
@@ -1803,7 +1706,7 @@ async function checkAdminRights(chatId: number, user: BotUser) {
 
 async function handleAdPriceInput(chatId: number, user: BotUser, priceText: string) {
   const price = parseInt(priceText);
-  
+
   if (isNaN(price)) {
     await bot.sendMessage(chatId, 'Введите корректное число хамяфек.');
     return;
@@ -1821,7 +1724,7 @@ async function handleAdPriceInput(chatId: number, user: BotUser, priceText: stri
 
   try {
     const adInfo = JSON.parse(user.password || '{}');
-    
+
     // Store price and move to next step
     await storage.updateBotUser(user.id, {
       password: JSON.stringify({ ...adInfo, price }),
@@ -1841,7 +1744,7 @@ async function handleAdPriceInput(chatId: number, user: BotUser, priceText: stri
 
 async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribersText: string) {
   const subscribers = parseInt(subscribersText);
-  
+
   if (isNaN(subscribers)) {
     await bot.sendMessage(chatId, 'Введите корректное число подписчиков.');
     return;
@@ -1859,7 +1762,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribe
 
   try {
     const adInfo = JSON.parse(user.password || '{}');
-    
+
     if (!adInfo.price) {
       await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
       await showAdvertiseMenu(chatId, user);
@@ -1869,7 +1772,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribe
     // Calculate total amount
     const totalAmount = adInfo.price * subscribers;
     const userHamsters = parseInt(user.hamsters || '0');
-    
+
     if (totalAmount > userHamsters) {
       await bot.sendMessage(chatId, 
         `Недостаточно хамяфек на балансе.\n\n` +
@@ -1879,7 +1782,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribe
       );
       return;
     }
-    
+
     // Store complete ad info
     await storage.updateBotUser(user.id, {
       password: JSON.stringify({ ...adInfo, subscribers, totalAmount }),
@@ -1887,7 +1790,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, subscribe
     });
 
     const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-    
+
     const confirmText = `Подтверждение рекламы
 
 ${typeText}: ${adInfo.link}
@@ -1919,7 +1822,7 @@ ${typeText}: ${adInfo.link}
 async function confirmAdCreation(chatId: number, user: BotUser) {
   try {
     const adInfo = JSON.parse(user.password || '{}');
-    
+
     if (!adInfo.type || !adInfo.link || !adInfo.totalAmount || !adInfo.price || !adInfo.subscribers) {
       await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
       await showAdvertiseMenu(chatId, user);
@@ -1929,7 +1832,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
     // Deduct hamsters from user balance
     const userHamsters = parseInt(user.hamsters || '0');
     const newBalance = userHamsters - adInfo.totalAmount;
-    
+
     await storage.updateBotUser(user.id, {
       hamsters: newBalance.toString(),
       password: null,
@@ -1953,7 +1856,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
     });
 
     const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-    
+
     await bot.sendMessage(chatId, 
       `Реклама создана успешно!\n\n` +
       `${typeText}: ${title}\n` +
@@ -1966,7 +1869,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
 
     // Notify admin
     await notifyAdminAdCreated(user, adInfo, title);
-    
+
   } catch (error) {
     log(`Error confirming ad creation: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
@@ -1979,7 +1882,7 @@ function isValidTelegramLink(link: string): boolean {
     /^@[a-zA-Z0-9_]{5,32}$/,
     /^https:\/\/t\.me\/[a-zA-Z0-9_]{5,32}$/
   ];
-  
+
   return patterns.some(pattern => pattern.test(link));
 }
 
@@ -1987,7 +1890,7 @@ function extractTitleFromLink(link: string): string {
   if (link.startsWith('@')) {
     return link;
   }
-  
+
   const match = link.match(/t\.me\/([a-zA-Z0-9_]+)/);
   return match ? `@${match[1]}` : link;
 }
@@ -1995,7 +1898,7 @@ function extractTitleFromLink(link: string): string {
 async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
   try {
     const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-    
+
     const adminMessage = `Создана новая реклама!
 
 Пользователь: ${user.nickname} (${user.telegramId})
@@ -2025,7 +1928,7 @@ async function checkRealSubscription(telegramId: string, link: string): Promise<
 
     // Check if user is member of the channel/chat
     const chatMember = await bot.getChatMember(chatUsername, parseInt(telegramId));
-    
+
     // User is subscribed if they are member, administrator, or creator
     const isSubscribed = ['member', 'administrator', 'creator'].includes(chatMember.status);
     return { subscribed: isSubscribed, error: false };
@@ -2058,7 +1961,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
 
   // Save to storage
   await storage.createPenaltyCheck(penaltyCheck);
-  
+
   log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days with ${penaltyAmount} hamsters penalty`);
 }
 
@@ -2066,7 +1969,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
 async function checkPendingPenalties() {
   try {
     const pendingChecks = await storage.getPendingPenaltyChecks();
-    
+
     for (const check of pendingChecks) {
       // Skip if penalty was already applied
       if (check.penaltyApplied) {
@@ -2076,17 +1979,17 @@ async function checkPendingPenalties() {
 
       const user = await storage.getBotUser(check.userId);
       const task = await storage.getAdTask(check.taskId);
-      
+
       if (!user || !task) {
         // Mark as checked if user/task not found
         await storage.updatePenaltyCheck(check.id, { checked: true });
         continue;
       }
-      
+
       // Check if penalty period has expired
       const checkDate = new Date(check.checkDate);
       const now = new Date();
-      
+
       if (now >= checkDate) {
         // Period expired - no more penalty risk
         log(`7-day penalty period expired for user ${user.nickname}, task ${task.title} - no penalty will be applied`);
@@ -2094,23 +1997,23 @@ async function checkPendingPenalties() {
       } else {
         // Still within penalty period - check if user is subscribed
         const subscriptionResult = await checkRealSubscription(user.telegramId, task.link);
-        
+
         if (subscriptionResult.error) {
           // Network or API error - skip this check and try again later
           log(`Skipping penalty check for user ${user.nickname} due to network error`);
           continue;
         }
-        
+
         if (!subscriptionResult.subscribed) {
           // User actually unsubscribed within penalty period - apply penalty immediately
           const currentHamsters = parseInt(user.hamsters || '0');
           const penaltyAmount = parseInt(check.penaltyAmount);
           const newBalance = Math.max(0, currentHamsters - penaltyAmount);
-          
+
           await storage.updateBotUser(user.id, {
             hamsters: newBalance.toString()
           });
-          
+
           // Notify user about penalty
           await bot.sendMessage(user.telegramId, 
             `❌ ШТРАФ ПРИМЕНЕН ❌\n\n` +
@@ -2119,12 +2022,12 @@ async function checkPendingPenalties() {
             `💰 Текущий баланс: ${newBalance} хамяфков\n\n` +
             `⚠️ Не отписывайтесь в течение 7 дней после получения награды!`
           );
-          
+
           // Notify admin about penalty
           await notifyAdminPenalty(user.nickname || user.telegramId, task.title, penaltyAmount, newBalance);
-          
+
           log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 7 days)`);
-          
+
           // Mark as penalty applied and completed
           await storage.updatePenaltyCheck(check.id, { 
             checked: true, 
@@ -2178,7 +2081,7 @@ async function handleBalanceCheck(msg: any) {
     }
 
     const balance = parseInt(user.hamsters || '0');
-    
+
     await bot.sendMessage(chatId, `${user.nickname}, ваш баланс: ${balance} хамяфков`, {
       reply_to_message_id: msg.message_id
     });
@@ -2264,7 +2167,7 @@ async function handleHamstersTransfer(msg: any) {
     // Send confirmation message
     const senderName = senderUser.nickname;
     const receiverName = receiverUser.nickname;
-    
+
     await bot.sendMessage(chatId, 
       `${senderName} передал ${amount} хамяфков ${receiverName}`,
       {
@@ -2327,34 +2230,34 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
 async function showMyTasks(chatId: number, user: BotUser) {
   try {
     const userTasks = await storage.getUserAdTasks(user.id);
-    
+
     if (userTasks.length === 0) {
       await bot.sendMessage(chatId, `Мои задания
-      
+
 У вас пока нет активных заданий.`);
       return;
     }
 
     let tasksText = `Мои задания
-    
+
 Ваши активные задания:
 
 `;
 
     const buttons = [];
-    
+
     for (const task of userTasks) {
       const subscribersGot = parseInt(task.subscribersGot || '0');
       const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
       const remainingSubscribers = subscribersNeeded - subscribersGot;
       const isCompleted = remainingSubscribers <= 0;
-      
+
       tasksText += `📝 ${task.title}\n`;
       tasksText += `🔗 ${task.link}\n`;
       tasksText += `👥 Подписчики: ${subscribersGot}/${subscribersNeeded}\n`;
       tasksText += `💰 Осталось: ${task.remainingAmount} хамяфков\n`;
       tasksText += `📊 Статус: ${isCompleted ? '✅ Завершено' : '🔄 В процессе'}\n\n`;
-      
+
       // Можно удалить только незавершенные задания
       if (!isCompleted) {
         buttons.push([{ 
@@ -2380,7 +2283,7 @@ async function showMyTasks(chatId: number, user: BotUser) {
 async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
   try {
     const task = await storage.getAdTask(taskId);
-    
+
     if (!task || task.creatorId !== user.id) {
       await bot.sendMessage(chatId, 'Задание не найдено или у вас нет прав для его удаления.');
       return;
@@ -2395,10 +2298,10 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
     const subscribersGot = parseInt(task.subscribersGot || '0');
     const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
     const isCompleted = subscribersGot >= subscribersNeeded;
-    
+
     if (isCompleted) {
       await bot.sendMessage(chatId, `❌ Нельзя удалить завершенное задание "${task.title}".
-      
+
 Все подписчики уже выполнили это задание.`);
       return;
     }
@@ -2438,7 +2341,7 @@ ${subscribersGot > 0 ? `⚠️ Задание частично выполнен�
 async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) {
   try {
     const task = await storage.getAdTask(taskId);
-    
+
     if (!task || task.creatorId !== user.id) {
       await bot.sendMessage(chatId, 'Задание не найдено или у вас нет прав для его удаления.');
       return;
@@ -2453,7 +2356,7 @@ async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) 
     const subscribersGot = parseInt(task.subscribersGot || '0');
     const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
     const isCompleted = subscribersGot >= subscribersNeeded;
-    
+
     if (isCompleted) {
       await bot.sendMessage(chatId, `❌ Нельзя удалить завершенное задание "${task.title}".`);
       return;
@@ -2465,13 +2368,13 @@ async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) 
     const refundAmount = remainingSubscribers * rewardPerSubscriber;
     const userCurrentBalance = parseInt(user.hamsters || '0');
     const newBalance = userCurrentBalance + refundAmount;
-    
+
     // Обновляем баланс пользователя
     await storage.updateBotUser(user.id, { hamsters: newBalance.toString() });
-    
+
     // Помечаем задание как неактивное
     await storage.updateAdTask(taskId, { isActive: false });
-    
+
     // Отправляем подтверждение
     await bot.sendMessage(chatId, `✅ Задание "${task.title}" успешно удалено!
 
@@ -2482,10 +2385,10 @@ ${subscribersGot > 0 ? `📊 Задание было частично выпол
 
     // Уведомляем админа
     await notifyAdminTaskDeletion(user, task, refundAmount, subscribersGot, subscribersNeeded);
-    
+
     // Возвращаемся к списку заданий
     setTimeout(() => showMyTasks(chatId, user), 2000);
-    
+
     log(`Task deleted by user: ${task.title} by ${user.nickname}, refund: ${refundAmount}`);
   } catch (error) {
     log(`Error confirming task deletion: ${error}`);
@@ -2515,14 +2418,14 @@ async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount
 export async function processWebMessages() {
   try {
     const webMessages = await storage.getUnprocessedWebMessages();
-    
+
     for (const message of webMessages) {
       try {
         await bot.sendMessage(message.targetUserId || message.targetChatId, message.messageText);
-        
+
         // Mark as processed
         await storage.markWebMessageAsProcessed(message.id);
-        
+
         // Save the sent message to regular messages table
         await storage.createMessage({
           telegramChatId: message.targetUserId || message.targetChatId,
@@ -2532,11 +2435,11 @@ export async function processWebMessages() {
           messageType: 'text',
           isFromBot: true
         });
-        
+
         log(`Web message sent to ${message.targetUserId}: ${message.messageText}`);
       } catch (error) {
         log(`Error sending web message to ${message.targetUserId}: ${error}`);
-        
+
         // Mark as failed
         await storage.markWebMessageAsProcessed(message.id, false);
       }
