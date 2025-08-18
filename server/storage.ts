@@ -294,6 +294,7 @@ export class FileStorage implements IStorage {
       hamsters: insertBotUser.hamsters ?? "0", // Initialize hamsters
       referralCode: null, // Initialize referral code
       referredBy: insertBotUser.referredBy ?? null, // Properly set referredBy
+      lastBonusClaim: insertBotUser.lastBonusClaim ?? null, // Fix undefined issue
     };
     this.botUsers.push(botUser);
     await this.saveBotUsers(this.botUsers);
@@ -368,7 +369,12 @@ export class FileStorage implements IStorage {
       id,
       subscribersGot: insertAdTask.subscribersGot || "0",
       rewardPerSubscriber: insertAdTask.rewardPerSubscriber || "600",
-      isActive: insertAdTask.isActive ?? true
+      isActive: insertAdTask.isActive ?? true,
+      postMessage: insertAdTask.postMessage ?? null, // Fix undefined issue
+      channelId: insertAdTask.channelId ?? null,
+      messageId: insertAdTask.messageId ?? null,
+      reactionType: insertAdTask.reactionType ?? null,
+      reactionPhoto: insertAdTask.reactionPhoto ?? null
     };
     this.adTasks.push(adTask);
     await this.saveAdTasks(this.adTasks);
@@ -675,6 +681,7 @@ export class FileStorage implements IStorage {
       type: 'reaction',
       title: `Реакция на ${task.messageLink ? 'сообщение' : 'фото'}`,
       link: task.messageLink || '',
+      totalAmount: task.totalCost || '0',
       subscribersNeeded: task.reactionsNeeded || '0',
       subscribersGot: task.reactionsGot || '0',
       rewardPerSubscriber: task.pricePerReaction || '600',
@@ -683,7 +690,9 @@ export class FileStorage implements IStorage {
       createdAt: new Date().toISOString(),
       channelId: task.photoFileId || task.channelName || null,
       messageId: task.messageId || null,
-      postMessage: task.messageLink || null
+      postMessage: task.messageLink || null,
+      reactionType: null,
+      reactionPhoto: null
     };
 
     this.adTasks.push(adTask);
@@ -766,7 +775,7 @@ export class FileStorage implements IStorage {
       id,
       taskId: proof.taskId,
       userId: proof.userId,
-      proofImageUrl: proof.proofPhotoId,
+      proofPhoto: proof.proofPhotoId,
       status: proof.status || 'pending',
       submittedAt: new Date().toISOString(),
       reviewedAt: null,
@@ -787,7 +796,7 @@ export class FileStorage implements IStorage {
       id: submission.id,
       taskId: submission.taskId,
       userId: submission.userId,
-      proofPhotoId: submission.proofImageUrl,
+      proofPhotoId: submission.proofPhoto,
       status: submission.status,
       createdAt: submission.submittedAt
     };
@@ -822,7 +831,7 @@ export class FileStorage implements IStorage {
       id: submission.id,
       taskId: submission.taskId,
       userId: submission.userId,
-      proofPhotoId: submission.proofImageUrl,
+      proofPhotoId: submission.proofPhoto,
       status: submission.status,
       createdAt: submission.submittedAt
     };

@@ -352,13 +352,13 @@ export function setupBot() {
 
         // Check for roulette bet on red (х к 100)
         if (text.toLowerCase().match(/^х\s*к\s*(\d+)$/)) {
-          await handleRouletteBet(msg, 'red');
+          await handleRouletteBet(msg);
           return;
         }
 
         // Check for roulette bet on black (х ч 100)
         if (text.toLowerCase().match(/^х\s*ч\s*(\d+)$/)) {
-          await handleRouletteBet(msg, 'black');
+          await handleRouletteBet(msg);
           return;
         }
 
@@ -374,17 +374,7 @@ export function setupBot() {
           return;
         }
 
-        // Check for casino roulette bets
-        if (text.toLowerCase().match(/^х\s+[кч]\s+\d+$/)) {
-          await handleRouletteBet(msg);
-          return;
-        }
 
-        // Check for roulette spin
-        if (text.toLowerCase() === 'х го') {
-          await handleRouletteSpin(msg);
-          return;
-        }
 
         // Ignore all other messages in group chats
         return;
@@ -404,7 +394,7 @@ export function setupBot() {
         }
 
         if (text === 'Рекламировать' && user.isRegistered) {
-          await showAdvertiseMenu(chatId, user);
+          await showAdvertiseMenu(Number(chatId), user);
           return;
         }
 
@@ -439,19 +429,19 @@ export function setupBot() {
         } else if (user.registrationStep === 'awaiting_ad_price') {
           await handleAdPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
-          await handleAdSubscribersInput(chatId, user, text);
+          await handleAdSubscribersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_reaction_ad') {
-          await handleReactionAdInput(chatId, user, text);
+          await handleReactionAdInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_price') {
-          await handleReactionPriceInput(chatId, user, text);
+          await handleReactionPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_count') {
-          await handleReactionCountInput(chatId, user, text);
+          await handleReactionCountInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_proof') {
-          await handleReactionProofInput(chatId, user, msg);
+          await handleReactionProofInput(Number(chatId), user, msg);
         } else if (user.registrationStep === 'awaiting_reaction_photo') {
-          await handleReactionPhotoInput(chatId, user, msg);
+          await handleReactionPhotoInput(Number(chatId), user, msg);
         } else if (user.registrationStep && user.registrationStep.startsWith('awaiting_reaction_proof_')) {
-          await handleReactionProofInput(chatId, user, msg);
+          await handleReactionProofInput(Number(chatId), user, msg);
         }
       }
     } catch (error: any) {
@@ -480,10 +470,10 @@ export function setupBot() {
 
       switch (data) {
         case 'confirm_password':
-          await confirmPassword(chatId, user);
+          await confirmPassword(Number(chatId), user);
           break;
         case 'reject_password':
-          await rejectPassword(chatId, user);
+          await rejectPassword(Number(chatId), user);
           break;
         case 'change_nickname':
           await startNicknameChange(chatId, user);
@@ -549,13 +539,13 @@ export function setupBot() {
           await handleReactionType(chatId, user, 2);
           break;
         case 'check_admin_rights':
-          await checkAdminRights(chatId, user);
+          await checkAdminRights(Number(chatId), user);
           break;
         case 'confirm_ad':
-          await confirmAdCreation(chatId, user);
+          await confirmAdCreation(Number(chatId), user);
           break;
         case 'confirm_post_view_ad':
-          await confirmPostViewAd(chatId, user);
+          await confirmPostViewAd(Number(chatId), user);
           break;
         case 'confirm_reaction_ad':
           await confirmReactionAd(chatId, user);
