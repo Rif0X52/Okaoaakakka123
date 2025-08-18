@@ -681,7 +681,7 @@ export function setupBot() {
             const taskId = data.replace('view_reaction_photo_', '');
             await viewReactionPhoto(chatId, user, taskId);
           }
-          
+
 
           break;
       }
@@ -3355,7 +3355,7 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
     if (isCompleted) {
       await bot.sendMessage(chatId, `❌ Нельзя удалить завершенное задание "${task.title}".
 
-Все подписчики уже выполнили это задание.`);
+Все подписчики уже получили награду.`);
       return;
     }
 
