@@ -87,7 +87,7 @@ export function setupBot() {
       return;
     }
     
-    const nickname = match[1];
+    const nickname = match && match[1] ? match[1] : '';
     
     try {
       const user = await storage.getBotUserByNickname(nickname);
@@ -117,7 +117,7 @@ export function setupBot() {
     const firstName = msg.from?.first_name || '';
     const lastName = msg.from?.last_name || '';
     const username = msg.from?.username || '';
-    const referralCode = match?.[1]?.trim();
+    const referralCode = match && match[1] ? match[1].trim() : null;
 
     try {
       // Check if user already exists
@@ -303,6 +303,7 @@ export function setupBot() {
         case 'my_tasks':
           await showMyTasks(chatId, user);
           break;
+
         case 'create_account':
           // Check account limit before allowing new registration
           const userAccounts = await storage.getBotUsersByTelegramId(telegramId);
@@ -388,6 +389,7 @@ export function setupBot() {
           else if (data.startsWith('cancel_delete_task_')) {
             await showMyTasks(chatId, user);
           }
+
           break;
       }
     } catch (error: any) {
@@ -1834,7 +1836,12 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
   };
 
   // Save to storage
-  await storage.createPenaltyCheck(penaltyCheck);
+  await storage.createPenaltyCheck({
+    ...penaltyCheck,
+    rewardAmount: rewardAmount.toString(),
+    penaltyAmount: rewardAmount.toString(),
+    createdAt: new Date().toISOString()
+  });
   
   log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days`);
 }
@@ -1865,7 +1872,8 @@ async function checkPendingPenalties() {
         if (!isStillSubscribed) {
           // User unsubscribed - apply penalty
           const currentHamsters = parseInt(user.hamsters || '0');
-          const newBalance = Math.max(0, currentHamsters - check.penaltyAmount);
+          const penaltyAmount = parseInt(check.penaltyAmount);
+          const newBalance = Math.max(0, currentHamsters - penaltyAmount);
           
           await storage.updateBotUser(user.id, {
             hamsters: newBalance.toString()
@@ -1881,7 +1889,7 @@ async function checkPendingPenalties() {
           );
           
           // Notify admin about penalty
-          await notifyAdminPenaltyApplied(user, task, check.penaltyAmount, newBalance);
+          await notifyAdminPenaltyApplied(user, task, penaltyAmount, newBalance);
           
           log(`Penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
         } else {
