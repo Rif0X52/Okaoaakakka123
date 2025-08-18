@@ -482,6 +482,15 @@ export function setupBot() {
         case 'back_to_earn':
           await showEarnMenu(chatId, user);
           break;
+        case 'earn_channels':
+          await showEarnChannels(chatId, user);
+          break;
+        case 'earn_chats':
+          await showEarnChats(chatId, user);
+          break;
+        case 'back_to_main':
+          await showMainMenu(chatId, user.nickname);
+          break;
         case 'back_to_advertise':
           await showAdvertiseMenu(chatId, user);
           break;
@@ -1328,53 +1337,92 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 
 // Earn menu functions
 async function showEarnMenu(chatId: number, user: BotUser) {
+  const earnText = `💰 Заработок хамяфков
+
+Выберите тип заданий:
+
+📺 Каналы - подписывайтесь на каналы и получайте хамяфки
+💬 Чаты - присоединяйтесь к чатам и зарабатывайте
+
+Награда за каждую подписку: 600 хамяфков`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '📺 Каналы', callback_data: 'earn_channels' }],
+      [{ text: '💬 Чаты', callback_data: 'earn_chats' }],
+      [{ text: '🔙 Назад', callback_data: 'back_to_main' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
+}
+
+async function showEarnChannels(chatId: number, user: BotUser) {
   try {
     const allTasks = await storage.getActiveAdTasks();
 
-    // Filter out tasks created by current user
-    const availableTasks = allTasks.filter(task => task.creatorId !== user.id);
+    // Filter channels created by other users
+    const channelTasks = allTasks.filter(task => 
+      task.creatorId !== user.id && task.type === 'channel'
+    );
 
-    if (availableTasks.length === 0) {
-      await bot.sendMessage(chatId, `Заработок
+    if (channelTasks.length === 0) {
+      await bot.sendMessage(chatId, `📺 Каналы для подписки
 
-Пока нет доступных заданий для заработка.
-Заходите позже!`);
+Пока нет доступных каналов для заработка.
+Заходите позже!`, {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '🔙 Назад к заработку', callback_data: 'back_to_earn' }]
+          ]
+        }
+      });
       return;
     }
 
-    let earnText = `Заработок
-
-Доступные задания для подписки:
-
-`;
-
-    const buttons = [];
-
-    // Filter out tasks that user has already completed
+    // Filter out completed tasks
     const userSubscriptions = await storage.getUserAdSubscriptions(user.id);
     const completedTaskIds = userSubscriptions
       .filter(sub => sub.rewardClaimed)
       .map(sub => sub.taskId);
 
-    const userAvailableTasks = availableTasks.filter(task => !completedTaskIds.includes(task.id));
+    const availableChannels = channelTasks.filter(task => !completedTaskIds.includes(task.id));
 
-    for (const task of userAvailableTasks.slice(0, 10)) { // Show max 10 tasks
-      const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
-      if (remainingSubscribers <= 0) continue; // Skip completed tasks
+    if (availableChannels.length === 0) {
+      await bot.sendMessage(chatId, `📺 Каналы для подписки
 
-      earnText += `Ссылка: ${task.link}\n`;
-      earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n\n`;
-
-      buttons.push([{ text: `Подписаться`, callback_data: `subscribe_${task.id}` }]);
-    }
-
-    if (buttons.length === 0) {
-      await bot.sendMessage(chatId, `Заработок
-
-Пока нет доступных заданий для заработка.
-Заходите позже!`);
+Вы уже выполнили все доступные задания по каналам!
+Заходите позже за новыми заданиями.`, {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '🔙 Назад к заработку', callback_data: 'back_to_earn' }]
+          ]
+        }
+      });
       return;
     }
+
+    let earnText = `📺 Каналы для подписки
+
+Доступные каналы:
+
+`;
+
+    const buttons = [];
+
+    for (const task of availableChannels.slice(0, 10)) {
+      const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+      if (remainingSubscribers <= 0) continue;
+
+      earnText += `📺 ${task.title}\n`;
+      earnText += `Ссылка: ${task.link}\n`;
+      earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
+      earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
+
+      buttons.push([{ text: `📺 Подписаться на ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+    }
+
+    buttons.push([{ text: '🔙 Назад к заработку', callback_data: 'back_to_earn' }]);
 
     const keyboard = {
       inline_keyboard: buttons
@@ -1382,8 +1430,86 @@ async function showEarnMenu(chatId: number, user: BotUser) {
 
     await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
   } catch (error) {
-    log(`Error showing earn menu: ${error}`);
-    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке заданий.');
+    log(`Error showing earn channels: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке каналов.');
+  }
+}
+
+async function showEarnChats(chatId: number, user: BotUser) {
+  try {
+    const allTasks = await storage.getActiveAdTasks();
+
+    // Filter chats created by other users
+    const chatTasks = allTasks.filter(task => 
+      task.creatorId !== user.id && task.type === 'chat'
+    );
+
+    if (chatTasks.length === 0) {
+      await bot.sendMessage(chatId, `💬 Чаты для вступления
+
+Пока нет доступных чатов для заработка.
+Заходите позже!`, {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '🔙 Назад к заработку', callback_data: 'back_to_earn' }]
+          ]
+        }
+      });
+      return;
+    }
+
+    // Filter out completed tasks
+    const userSubscriptions = await storage.getUserAdSubscriptions(user.id);
+    const completedTaskIds = userSubscriptions
+      .filter(sub => sub.rewardClaimed)
+      .map(sub => sub.taskId);
+
+    const availableChats = chatTasks.filter(task => !completedTaskIds.includes(task.id));
+
+    if (availableChats.length === 0) {
+      await bot.sendMessage(chatId, `💬 Чаты для вступления
+
+Вы уже выполнили все доступные задания по чатам!
+Заходите позже за новыми заданиями.`, {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '🔙 Назад к заработку', callback_data: 'back_to_earn' }]
+          ]
+        }
+      });
+      return;
+    }
+
+    let earnText = `💬 Чаты для вступления
+
+Доступные чаты:
+
+`;
+
+    const buttons = [];
+
+    for (const task of availableChats.slice(0, 10)) {
+      const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+      if (remainingSubscribers <= 0) continue;
+
+      earnText += `💬 ${task.title}\n`;
+      earnText += `Ссылка: ${task.link}\n`;
+      earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
+      earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
+
+      buttons.push([{ text: `💬 Вступить в ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+    }
+
+    buttons.push([{ text: '🔙 Назад к заработку', callback_data: 'back_to_earn' }]);
+
+    const keyboard = {
+      inline_keyboard: buttons
+    };
+
+    await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing earn chats: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке чатов.');
   }
 }
 
