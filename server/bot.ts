@@ -1561,20 +1561,21 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
 
   const instructionText = `Подписка на ${typeText}
 
-Ссылка: ${task.link}
+${task.title}
 Награда: ${task.rewardPerSubscriber} хамяфков
 
 Инструкция:
-1. Перейдите по ссылке выше
+1. Нажмите кнопку ниже для перехода
 2. Подпишитесь на ${typeText}
-3. Вернитесь сюда и нажмите "Проверить подписку"
+3. Вернитесь сюда и нажмите "Проверить"
 
 ⚠️ ВАЖНО: Не отписывайтесь в течение 7 дней после получения награды! Иначе получите штраф 2000 хамяфков!`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: 'Проверить подписку', callback_data: `check_${task.id}` }],
-      [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
+      [{ text: `Перейти к ${typeText}`, url: task.link }],
+      [{ text: 'Проверить', callback_data: `check_${task.id}` }],
+      [{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]
     ]
   };
 
