@@ -1408,7 +1408,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение 1 минуты, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1873,7 +1873,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
     taskId,
     rewardAmount: rewardAmount.toString(),
     penaltyAmount: penaltyAmount.toString(),
-    checkDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
+    checkDate: new Date(Date.now() + 1 * 60 * 1000).toISOString(), // 1 minute from now for testing
     checked: false,
     penaltyApplied: false,
     secondChanceOffered: false,
@@ -1884,7 +1884,7 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
   // Save to storage
   await storage.createPenaltyCheck(penaltyCheck);
   
-  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days with ${penaltyAmount} hamsters penalty`);
+  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 1 minute with ${penaltyAmount} hamsters penalty`);
 }
 
 // Function to check all pending penalties (check every 3 seconds)
@@ -1923,7 +1923,7 @@ async function checkPendingPenalties() {
             `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
             `🎯 У вас есть ОДИН ШАНС избежать штрафа в размере ${check.penaltyAmount} хамяфков!\n\n` +
             `✅ Подпишитесь заново прямо сейчас:\n${task.link}\n\n` +
-            `⏰ У вас есть время до ${new Date(checkDate).toLocaleString('ru-RU')} для повторной подписки.\n\n` +
+            `⏰ У вас есть 1 минута для повторной подписки (до ${new Date(checkDate).toLocaleString('ru-RU')}).\n\n` +
             `❌ Если не подпишетесь - будет списан штраф ${check.penaltyAmount} хамяфков!`
           );
           
@@ -1972,7 +1972,7 @@ async function checkPendingPenalties() {
             `Вы воспользовались вторым шансом и подписались заново на:\n` +
             `${task.title}\n\n` +
             `✅ Штраф ${check.penaltyAmount} хамяфков отменен!\n` +
-            `💪 Не отписывайтесь в течение 7 дней, чтобы сохранить награду!`
+            `💪 Не отписывайтесь в течение 1 минуты, чтобы сохранить награду!`
           );
           
           await storage.updatePenaltyCheck(check.id, { 
@@ -1986,7 +1986,7 @@ async function checkPendingPenalties() {
         const now = new Date();
         
         if (now >= checkDate) {
-          log(`User ${user.nickname} completed 7-day period successfully, no penalty applied`);
+          log(`User ${user.nickname} completed 1-minute period successfully, no penalty applied`);
           await storage.updatePenaltyCheck(check.id, { checked: true });
         }
       }
