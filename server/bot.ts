@@ -1304,7 +1304,7 @@ async function showSubscriptionInstructions(chatId: number, user: BotUser, task:
 2. Подпишитесь на ${typeText}
 3. Вернитесь сюда и нажмите "Проверить подписку"
 
-⚠️ ВАЖНО: Не отписывайтесь в течение 7 дней после получения награды! Иначе получите штраф ${task.rewardPerSubscriber} хамяфков!`;
+⚠️ ВАЖНО: Не отписывайтесь в течение 7 дней после получения награды! Иначе получите штраф 2000 хамяфков!`;
 
   const keyboard = {
     inline_keyboard: [
@@ -1385,8 +1385,8 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         isActive: newRemainingAmount > 0
       });
 
-      // Schedule unsubscribe check in 7 days
-      await scheduleUnsubscribeCheck(user.id, taskId, rewardAmount);
+      // Schedule unsubscribe check in 7 days with 2000 hamsters penalty
+      await scheduleUnsubscribeCheck(user.id, taskId, rewardAmount, 2000);
 
       // Notify task creator
       const taskCreator = await storage.getBotUser(task.creatorId);
@@ -1403,7 +1403,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано ${rewardAmount} хамяфков в качестве штрафа!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -1854,14 +1854,14 @@ async function checkRealSubscription(telegramId: string, link: string): Promise<
 }
 
 // Schedule unsubscribe check in 7 days
-async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAmount: number) {
+async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAmount: number, penaltyAmount: number = 2000) {
   // Store penalty check data
   const penaltyCheck = {
     userId,
     taskId,
     rewardAmount,
     checkDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
-    penaltyAmount: rewardAmount, // Same as reward amount as penalty
+    penaltyAmount: penaltyAmount, // 2000 hamsters penalty
     checked: false
   };
 
@@ -1869,38 +1869,38 @@ async function scheduleUnsubscribeCheck(userId: string, taskId: string, rewardAm
   await storage.createPenaltyCheck({
     ...penaltyCheck,
     rewardAmount: rewardAmount.toString(),
-    penaltyAmount: rewardAmount.toString(),
+    penaltyAmount: penaltyAmount.toString(),
     createdAt: new Date().toISOString()
   });
   
-  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days`);
+  log(`Scheduled penalty check for user ${userId}, task ${taskId} in 7 days with ${penaltyAmount} hamsters penalty`);
 }
 
-// Function to check all pending penalties (should be called periodically)
+// Function to check all pending penalties (check every 3 seconds)
 async function checkPendingPenalties() {
   try {
     const pendingChecks = await storage.getPendingPenaltyChecks();
-    const now = new Date();
     
     for (const check of pendingChecks) {
-      const checkDate = new Date(check.checkDate);
+      const user = await storage.getBotUser(check.userId);
+      const task = await storage.getAdTask(check.taskId);
       
-      // If 7 days have passed, check subscription
-      if (now >= checkDate) {
-        const user = await storage.getBotUser(check.userId);
-        const task = await storage.getAdTask(check.taskId);
+      if (!user || !task) {
+        // Mark as checked if user/task not found
+        await storage.updatePenaltyCheck(check.id, { checked: true });
+        continue;
+      }
+      
+      // Check if user is still subscribed
+      const isStillSubscribed = await checkRealSubscription(user.telegramId, task.link);
+      
+      if (!isStillSubscribed) {
+        // Check if 7 days have passed since subscription
+        const checkDate = new Date(check.checkDate);
+        const now = new Date();
         
-        if (!user || !task) {
-          // Mark as checked if user/task not found
-          await storage.updatePenaltyCheck(check.id, { checked: true });
-          continue;
-        }
-        
-        // Check if user is still subscribed
-        const isStillSubscribed = await checkRealSubscription(user.telegramId, task.link);
-        
-        if (!isStillSubscribed) {
-          // User unsubscribed - apply penalty
+        if (now >= checkDate) {
+          // 7 days passed - apply penalty
           const currentHamsters = parseInt(user.hamsters || '0');
           const penaltyAmount = parseInt(check.penaltyAmount);
           const newBalance = Math.max(0, currentHamsters - penaltyAmount);
@@ -1915,20 +1915,54 @@ async function checkPendingPenalties() {
             `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n` +
             `Штраф: ${check.penaltyAmount} хамяфков\n` +
             `Ваш баланс: ${newBalance} хамяфков\n\n` +
-            `В следующий раз не отписывайтесь в течение 7 дней после получения награды!`
+            `Вы можете заплатить штраф или подписаться заново, но награду больше не получите!`
           );
           
           // Notify admin about penalty
           await notifyAdminPenaltyApplied(user, task, penaltyAmount, newBalance);
           
           log(`Penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
+          
+          // Mark check as completed
+          await storage.updatePenaltyCheck(check.id, { checked: true });
         } else {
-          // User is still subscribed - no penalty
-          log(`User ${user.nickname} is still subscribed, no penalty applied`);
+          // Less than 7 days - immediate penalty
+          const currentHamsters = parseInt(user.hamsters || '0');
+          const penaltyAmount = parseInt(check.penaltyAmount);
+          const newBalance = Math.max(0, currentHamsters - penaltyAmount);
+          
+          await storage.updateBotUser(user.id, {
+            hamsters: newBalance.toString()
+          });
+          
+          // Notify user about immediate penalty
+          await bot.sendMessage(user.telegramId, 
+            `⚠️ ШТРАФ ЗА РАННЮЮ ОТПИСКУ ⚠️\n\n` +
+            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n` +
+            `Нужно было ждать 7 дней!\n` +
+            `Штраф: ${check.penaltyAmount} хамяфков\n` +
+            `Ваш баланс: ${newBalance} хамяфков\n\n` +
+            `Вы можете подписаться заново, но награду больше не получите!`
+          );
+          
+          // Notify admin about early penalty
+          await notifyAdminPenaltyApplied(user, task, penaltyAmount, newBalance);
+          
+          log(`Early unsubscribe penalty applied to user ${user.nickname}: ${check.penaltyAmount} hamsters`);
+          
+          // Mark check as completed
+          await storage.updatePenaltyCheck(check.id, { checked: true });
         }
+      } else {
+        // User is still subscribed
+        const checkDate = new Date(check.checkDate);
+        const now = new Date();
         
-        // Mark check as completed
-        await storage.updatePenaltyCheck(check.id, { checked: true });
+        // If 7 days have passed and user is still subscribed - no penalty
+        if (now >= checkDate) {
+          log(`User ${user.nickname} completed 7-day period successfully, no penalty applied`);
+          await storage.updatePenaltyCheck(check.id, { checked: true });
+        }
       }
     }
   } catch (error) {
@@ -2347,7 +2381,7 @@ export async function processWebMessages() {
 // Start periodic web message processing
 setInterval(processWebMessages, 3000); // Check every 3 seconds
 
-// Start penalty checking (run every minute)
-setInterval(checkPendingPenalties, 60 * 1000); // Check every minute
+// Start penalty checking (run every 3 seconds)
+setInterval(checkPendingPenalties, 3 * 1000); // Check every 3 seconds
 
 export { bot };
