@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +21,7 @@ export function UserDialog() {
   const { data: messages = [], isLoading: isLoadingMessages, refetch } = useQuery<Message[]>({
     queryKey: ['/api/messages', selectedUser?.telegramId],
     enabled: !!selectedUser,
-    refetchInterval: 3000, // Обновлять каждые 3 секунды
+    refetchInterval: 3000,
   });
 
   const filteredUsers = users.filter(user => 
