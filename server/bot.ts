@@ -471,6 +471,9 @@ export function setupBot() {
         case 'donate_menu':
           await showDonateMenu(chatId);
           break;
+        case 'additional_menu':
+          await showAdditionalMenu(chatId);
+          break;
         default:
           // Handle account switching
           if (data.startsWith('switch_to_')) {
@@ -1179,6 +1182,23 @@ Username: ${user.username ? '@' + user.username : 'Не указан'}
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin notification: ${error}`);
+  }
+}
+
+async function notifyAdminNewUser(user: BotUser) {
+  try {
+    const adminMessage = `Новая регистрация в боте!
+
+Никнейм: ${user.nickname}
+Telegram ID: ${user.telegramId}
+Имя: ${user.firstName} ${user.lastName || ''}
+Username: ${user.username ? '@' + user.username : 'Не указан'}
+Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for new user: ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin new user notification: ${error}`);
   }
 }
 
