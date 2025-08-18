@@ -420,12 +420,19 @@ export function setupBot() {
             return;
           }
 
-          // Update current user to awaiting nickname state
-          await storage.updateBotUser(user.id, {
-            registrationStep: 'awaiting_nickname'
+          // Create new unregistered user for this telegram account
+          const newUser = await storage.createBotUser({
+            telegramId,
+            nickname: '',
+            firstName: user.firstName,
+            lastName: user.lastName,
+            username: user.username,
+            isRegistered: false,
+            registrationStep: 'awaiting_nickname',
+            hamsters: '0'
           });
 
-          await startNewRegistration(chatId, user.firstName || 'Пользователь');
+          await startNewRegistration(chatId);
           break;
         case 'advertise_channel':
           await startChannelAd(chatId, user);
@@ -459,7 +466,7 @@ export function setupBot() {
             await showRegistrationChoice(chatId);
             return;
           }
-          await startNewRegistration(chatId, user.firstName || 'Пользователь');
+          await startNewRegistration(chatId);
           await storage.updateBotUser(user.id, { registrationStep: 'awaiting_nickname' });
           break;
         case 'switch_accounts':
@@ -549,7 +556,7 @@ async function showRegistrationChoice(chatId: number) {
   await bot.sendMessage(chatId, welcomeText, { reply_markup: keyboard });
 }
 
-async function startNewRegistration(chatId: number, firstName: string) {
+async function startNewRegistration(chatId: number) {
   const welcomeText = `Создание нового аккаунта
 
 Пожалуйста, введите желаемый никнейм:
