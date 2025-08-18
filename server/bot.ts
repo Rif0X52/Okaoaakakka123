@@ -1529,9 +1529,17 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
     }
 
     // Real subscription check via Telegram API
-    const isSubscribed = await checkRealSubscription(user.telegramId, task.link);
+    const subscriptionResult = await checkRealSubscription(user.telegramId, task.link);
 
-    if (isSubscribed) {
+    if (subscriptionResult.error) {
+      await bot.sendMessage(chatId, 
+        `⚠️ Ошибка проверки подписки\n\n` +
+        `Произошла временная ошибка при проверке подписки. Попробуйте еще раз через несколько минут.`
+      );
+      return;
+    }
+
+    if (subscriptionResult.subscribed) {
       // Update subscription record
       await storage.updateAdSubscription(subscription.id, {
         subscribed: true,
@@ -2001,7 +2009,7 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
 }
 
 // Real subscription check function
-async function checkRealSubscription(telegramId: string, link: string): Promise<boolean> {
+async function checkRealSubscription(telegramId: string, link: string): Promise<{ subscribed: boolean; error: boolean }> {
   try {
     // Extract channel/chat username from link
     let chatUsername = link;
@@ -2013,10 +2021,11 @@ async function checkRealSubscription(telegramId: string, link: string): Promise<
     const chatMember = await bot.getChatMember(chatUsername, parseInt(telegramId));
     
     // User is subscribed if they are member, administrator, or creator
-    return ['member', 'administrator', 'creator'].includes(chatMember.status);
+    const isSubscribed = ['member', 'administrator', 'creator'].includes(chatMember.status);
+    return { subscribed: isSubscribed, error: false };
   } catch (error: any) {
     log(`Error checking real subscription: ${error}`);
-    return false; // If we can't check, assume not subscribed
+    return { subscribed: false, error: true }; // Indicate this was an error, not unsubscription
   }
 }
 
@@ -2078,10 +2087,16 @@ async function checkPendingPenalties() {
         await storage.updatePenaltyCheck(check.id, { checked: true });
       } else {
         // Still within penalty period - check if user is subscribed
-        const isStillSubscribed = await checkRealSubscription(user.telegramId, task.link);
+        const subscriptionResult = await checkRealSubscription(user.telegramId, task.link);
         
-        if (!isStillSubscribed) {
-          // User unsubscribed within penalty period - apply penalty immediately
+        if (subscriptionResult.error) {
+          // Network or API error - skip this check and try again later
+          log(`Skipping penalty check for user ${user.nickname} due to network error`);
+          continue;
+        }
+        
+        if (!subscriptionResult.subscribed) {
+          // User actually unsubscribed within penalty period - apply penalty immediately
           const currentHamsters = parseInt(user.hamsters || '0');
           const penaltyAmount = parseInt(check.penaltyAmount);
           const newBalance = Math.max(0, currentHamsters - penaltyAmount);
