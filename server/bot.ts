@@ -2094,9 +2094,7 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
 // Task Management Functions
 async function showMyTasks(chatId: number, user: BotUser) {
   try {
-    const allUserTasks = await storage.getUserAdTasks(user.id);
-    // Показываем только активные задания
-    const userTasks = allUserTasks.filter(task => task.isActive);
+    const userTasks = await storage.getUserAdTasks(user.id);
     
     if (userTasks.length === 0) {
       await bot.sendMessage(chatId, `Мои задания

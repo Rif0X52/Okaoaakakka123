@@ -305,7 +305,7 @@ export class FileStorage implements IStorage {
 
   async getUserAdTasks(userId: string): Promise<AdTask[]> {
     const adTasks = await this.getAdTasks();
-    return adTasks.filter(task => task.creatorId === userId);
+    return adTasks.filter(task => task.creatorId === userId && task.isActive);
   }
 
   async createAdSubscription(insertAdSubscription: InsertAdSubscription): Promise<AdSubscription> {
