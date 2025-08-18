@@ -4,6 +4,7 @@ import { log } from './vite';
 import type { BotUser, AdTask } from '@shared/schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
+import { randomUUID } from 'crypto';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
@@ -2372,6 +2373,75 @@ ${typeText}: ${adInfo.link}
 }
 
 
+
+async function confirmPostViewAd(chatId: number, user: BotUser) {
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.link || !adInfo.viewsNeeded || !adInfo.totalCost) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    const userBalance = parseInt(user.hamsters || '0');
+    const totalCost = parseInt(adInfo.totalCost);
+
+    if (totalCost > userBalance) {
+      await bot.sendMessage(chatId, 'Недостаточно средств для создания рекламы.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Deduct cost from user balance
+    await storage.addHamsters(user.id, -totalCost);
+
+    // Create the post view ad task
+    const taskId = randomUUID();
+    await storage.createAdTask({
+      id: taskId,
+      creatorId: user.id,
+      type: 'post_view',
+      title: `Просмотр поста из ${adInfo.channelTitle || adInfo.link}`,
+      link: adInfo.link,
+      totalAmount: adInfo.totalCost.toString(),
+      remainingAmount: adInfo.totalCost.toString(),
+      subscribersNeeded: adInfo.viewsNeeded.toString(),
+      subscribersGot: '0',
+      rewardPerSubscriber: adInfo.rewardPerView.toString(),
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      postMessage: adInfo.messageText,
+      channelId: adInfo.channelId?.toString(),
+      messageId: adInfo.messageId?.toString()
+    });
+
+    // Reset user state
+    await storage.updateBotUser(user.id, {
+      password: '',
+      registrationStep: 'none'
+    });
+
+    const newBalance = userBalance - totalCost;
+
+    await bot.sendMessage(chatId, 
+      `✅ Реклама просмотра поста создана!\n\n` +
+      `Тип: Просмотр поста\n` +
+      `Канал: ${adInfo.link}\n` +
+      `Цена за просмотр: ${adInfo.rewardPerView} хамяфек\n` +
+      `Нужно просмотров: ${adInfo.viewsNeeded}\n` +
+      `Списано с баланса: ${totalCost} хамяфек\n` +
+      `Ваш баланс: ${newBalance} хамяфек\n\n` +
+      `Ваша реклама теперь доступна в меню "Заработок"!`
+    );
+
+    await showAdvertiseMenu(chatId, user);
+  } catch (error: any) {
+    log(`Error confirming post view ad: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
+    await showAdvertiseMenu(chatId, user);
+  }
+}
 
 async function confirmPostViewAd(chatId: number, user: BotUser) {
   try {
