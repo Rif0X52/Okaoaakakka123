@@ -2601,7 +2601,7 @@ async function showEarnReactions(chatId: number, user: BotUser) {
         // For message link tasks - button to go to post and upload proof
         if (!proofExists) {
           buttons.push([
-            { text: 'Перейти к посту', url: task.messageLink },
+            { text: `Поставить реакцию: ${task.messageLink}`, url: task.messageLink },
             { text: `Скриншот (+${task.pricePerReaction})`, callback_data: `upload_reaction_proof_${task.id}` }
           ]);
         }
