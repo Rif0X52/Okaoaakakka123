@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,7 +34,7 @@ export function UserDialog() {
     const date = new Date(dateString);
     const now = new Date();
     const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
-    
+
     if (diffInMinutes < 1) {
       return "Только что";
     } else if (diffInMinutes < 60) {
@@ -76,7 +75,7 @@ export function UserDialog() {
             <ArrowLeft className="h-4 w-4 mr-2" />
             Назад к списку
           </Button>
-          
+
           <div className="flex items-center space-x-3">
             <Avatar className="h-10 w-10">
               <AvatarFallback className="bg-blue-100 text-blue-600">
@@ -149,11 +148,11 @@ export function UserDialog() {
                               {message.messageType}
                             </Badge>
                           </div>
-                          
+
                           <p className="text-sm break-words" data-testid={`message-text-${message.id}`}>
                             {message.messageText || '(Медиа сообщение)'}
                           </p>
-                          
+
                           <div className={`text-xs mt-2 ${
                             message.isFromBot 
                               ? 'text-gray-500 dark:text-gray-400' 
@@ -239,7 +238,7 @@ export function UserDialog() {
                           )}
                         </div>
                       </div>
-                      
+
                       <Button variant="ghost" size="sm">
                         <MessageSquare className="h-4 w-4" />
                       </Button>
