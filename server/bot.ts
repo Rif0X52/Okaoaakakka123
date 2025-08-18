@@ -1373,7 +1373,7 @@ async function showEarnChannels(chatId: number, user: BotUser) {
 Заходите позже!`, {
         reply_markup: {
           inline_keyboard: [
-            [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
+            [{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]
           ]
         }
       });
@@ -1395,7 +1395,7 @@ async function showEarnChannels(chatId: number, user: BotUser) {
 Заходите позже за новыми заданиями.`, {
         reply_markup: {
           inline_keyboard: [
-            [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
+            [{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]
           ]
         }
       });
@@ -1419,10 +1419,13 @@ async function showEarnChannels(chatId: number, user: BotUser) {
       earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
       earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
 
-      buttons.push([{ text: `Подписаться на ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+      buttons.push([
+        { text: `+${task.rewardPerSubscriber}`, callback_data: `subscribe_${task.id}` },
+        { text: 'Проверить', callback_data: `check_${task.id}` }
+      ]);
     }
 
-    buttons.push([{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]);
+    buttons.push([{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]);
 
     const keyboard = {
       inline_keyboard: buttons
@@ -1451,7 +1454,7 @@ async function showEarnChats(chatId: number, user: BotUser) {
 Заходите позже!`, {
         reply_markup: {
           inline_keyboard: [
-            [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
+            [{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]
           ]
         }
       });
@@ -1473,7 +1476,7 @@ async function showEarnChats(chatId: number, user: BotUser) {
 Заходите позже за новыми заданиями.`, {
         reply_markup: {
           inline_keyboard: [
-            [{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]
+            [{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]
           ]
         }
       });
@@ -1497,10 +1500,13 @@ async function showEarnChats(chatId: number, user: BotUser) {
       earnText += `Награда: ${task.rewardPerSubscriber} хамяфков\n`;
       earnText += `Осталось мест: ${remainingSubscribers}\n\n`;
 
-      buttons.push([{ text: `Вступить в ${task.title}`, callback_data: `subscribe_${task.id}` }]);
+      buttons.push([
+        { text: `+${task.rewardPerSubscriber}`, callback_data: `subscribe_${task.id}` },
+        { text: 'Проверить', callback_data: `check_${task.id}` }
+      ]);
     }
 
-    buttons.push([{ text: 'Назад к заработку', callback_data: 'back_to_earn' }]);
+    buttons.push([{ text: 'Назад к меню заработка', callback_data: 'back_to_earn' }]);
 
     const keyboard = {
       inline_keyboard: buttons
