@@ -194,6 +194,26 @@ export function setupBot() {
     }
   });
 
+  // Handle /menu command
+  bot.onText(/\/menu/, async (msg) => {
+    const chatId = msg.chat.id;
+    const telegramId = msg.from?.id.toString() || '';
+
+    try {
+      const user = await storage.getBotUserByTelegramId(telegramId);
+      
+      if (!user || !user.isRegistered) {
+        await bot.sendMessage(chatId, 'Вы не зарегистрированы в боте. Используйте /start для регистрации.');
+        return;
+      }
+
+      await showMainMenu(chatId, user.nickname);
+    } catch (error: any) {
+      log(`Error handling /menu command: ${error}`);
+      await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
+    }
+  });
+
   // Handle /start command
   bot.onText(/\/start(.*)/, async (msg, match) => {
     const chatId = msg.chat.id;
@@ -2025,37 +2045,54 @@ async function startReactionAd(chatId: number, user: BotUser) {
 
   const reactionText = `Реклама реакций
 
-Выберите тип задания:
-1. Любая реакция на пост
-2. Реакция на конкретное фото (хозяин задания предоставит фото)
+Отправьте ссылку на сообщение, на которое нужно поставить реакцию.
 
-Введите 1 или 2:`;
+Формат ссылки:
+https://t.me/channel_name/message_id
+
+Пример:
+https://t.me/my_channel/123
+
+Эту ссылку получите, нажав "Поделиться" на нужном сообщении в Telegram.`;
 
   await bot.sendMessage(chatId, reactionText);
 }
 
 async function handleReactionAdInput(chatId: number, user: BotUser, input: string) {
-  const reactionType = parseInt(input);
+  // Validate message link format
+  const linkPattern = /^https:\/\/t\.me\/([^\/]+)\/(\d+)$/;
+  const match = input.match(linkPattern);
 
-  if (isNaN(reactionType) || (reactionType !== 1 && reactionType !== 2)) {
-    await bot.sendMessage(chatId, 'Неверный выбор. Введите 1 или 2.');
+  if (!match) {
+    await bot.sendMessage(chatId, `Неверный формат ссылки!
+
+Отправьте ссылку в формате:
+https://t.me/channel_name/message_id
+
+Пример:
+https://t.me/my_channel/123`);
     return;
   }
 
+  const channelName = match[1];
+  const messageId = match[2];
+
   await storage.updateBotUser(user.id, {
-    password: JSON.stringify({ type: 'reaction', reactionType }),
-    registrationStep: reactionType === 1 ? 'awaiting_reaction_price' : 'awaiting_reaction_photo'
+    password: JSON.stringify({ 
+      type: 'reaction', 
+      messageLink: input,
+      channelName: channelName,
+      messageId: messageId
+    }),
+    registrationStep: 'awaiting_reaction_price'
   });
 
-  if (reactionType === 1) {
-    await bot.sendMessage(chatId, `Вы выбрали "Любая реакция".
+  await bot.sendMessage(chatId, `Ссылка на сообщение принята!
+
+Канал: @${channelName}
+Сообщение: ${messageId}
 
 Укажите цену за реакцию (от 600 до 1500 хамяфков):`);
-  } else {
-    await bot.sendMessage(chatId, `Вы выбрали "Реакция на фото".
-
-Отправьте фото, на которое нужно поставить реакцию:`);
-  }
 }
 
 async function handleReactionPhotoInput(chatId: number, user: BotUser, msg: any) {
@@ -2212,11 +2249,37 @@ async function confirmReactionAd(chatId: number, user: BotUser) {
 }
 
 async function uploadReactionProof(chatId: number, user: BotUser, taskId: string) {
-  await storage.updateBotUser(user.id, {
-    registrationStep: `awaiting_reaction_proof_${taskId}`
-  });
+  try {
+    const task = await storage.getReactionTask(taskId);
+    if (!task) {
+      await bot.sendMessage(chatId, 'Задание не найдено.');
+      return;
+    }
 
-  await bot.sendMessage(chatId, `Пожалуйста, отправьте скриншот с вашей реакцией на пост/фото.`);
+    await storage.updateBotUser(user.id, {
+      registrationStep: `awaiting_reaction_proof_${taskId}`
+    });
+
+    let proofText = `Отправка доказательства реакции\n\n`;
+    
+    if (task.messageLink) {
+      proofText += `Ссылка на сообщение: ${task.messageLink}\n\n`;
+      proofText += `Инструкция:\n`;
+      proofText += `1. Перейдите по ссылке выше\n`;
+      proofText += `2. Поставьте ЛЮБУЮ реакцию на сообщение\n`;
+      proofText += `3. Сделайте скриншот с вашей реакцией\n`;
+      proofText += `4. Отправьте скриншот сюда\n\n`;
+    } else {
+      proofText += `Пожалуйста, отправьте скриншот с вашей реакцией на пост.\n\n`;
+    }
+    
+    proofText += `Награда: ${task.pricePerReaction} хамяфков`;
+
+    await bot.sendMessage(chatId, proofText);
+  } catch (error) {
+    log(`Error in uploadReactionProof: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
+  }
 }
 
 async function handleReactionProofInput(chatId: number, user: BotUser, msg: any) {
@@ -2351,9 +2414,12 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       earnText += `${task.title || `Задание #${task.id}`}\n`;
       earnText += `Награда: ${task.pricePerReaction} хамяфков\n`;
       earnText += `Нужно реакций: ${remainingReactions}\n`;
-      if (task.photoFileId) {
-        earnText += `Фото: [Прикреплено]\n`;
+      
+      // Show message link if available
+      if (task.messageLink) {
+        earnText += `Ссылка: ${task.messageLink}\n`;
       }
+      
       earnText += `\n`;
 
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);

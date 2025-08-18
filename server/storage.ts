@@ -672,17 +672,17 @@ export class FileStorage implements IStorage {
       id,
       creatorId: task.creatorId,
       type: 'reaction',
-      title: `Реакция ${task.type === 1 ? 'любая' : 'на фото'}`,
-      link: '',
+      title: `Реакция на сообщение`,
+      link: task.messageLink || '',
       subscribersNeeded: task.reactionsNeeded || '0',
       subscribersGot: task.reactionsGot || '0',
       rewardPerSubscriber: task.pricePerReaction || '600',
       remainingAmount: task.totalCost || '0',
       isActive: true,
       createdAt: new Date().toISOString(),
-      channelId: task.photoFileId || null,
-      messageId: null,
-      postMessage: null
+      channelId: task.channelName || null,
+      messageId: task.messageId || null,
+      postMessage: task.messageLink || null
     };
     
     this.adTasks.push(adTask);
@@ -736,8 +736,10 @@ export class FileStorage implements IStorage {
     return reactionTasks.map(task => ({
       id: task.id,
       creatorId: task.creatorId,
-      type: task.channelId ? 2 : 1,
-      photoFileId: task.channelId,
+      type: 1, // Always reaction type
+      messageLink: task.link,
+      channelName: task.channelId,
+      messageId: task.messageId,
       pricePerReaction: task.rewardPerSubscriber,
       reactionsNeeded: task.subscribersNeeded,
       reactionsGot: task.subscribersGot,
