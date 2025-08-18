@@ -60,6 +60,37 @@ export const penaltyChecks = pgTable("penalty_checks", {
   createdAt: text("created_at").notNull(), // When penalty check was created
 });
 
+export const messages = pgTable("messages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  telegramChatId: text("telegram_chat_id").notNull(), // Telegram chat ID
+  telegramUserId: text("telegram_user_id").notNull(), // Telegram user ID
+  userName: text("user_name"), // User's display name
+  messageText: text("message_text"), // Message content
+  messageType: text("message_type").notNull().default("text"), // text, photo, document, etc.
+  isFromBot: boolean("is_from_bot").default(false), // Message from bot or user
+  createdAt: text("created_at").notNull().default(sql`now()`), // When message was sent
+});
+
+export const chats = pgTable("chats", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  telegramChatId: text("telegram_chat_id").notNull().unique(), // Telegram chat ID
+  chatTitle: text("chat_title"), // Chat title/name
+  chatType: text("chat_type").notNull(), // private, group, supergroup, channel
+  isActive: boolean("is_active").default(true), // Whether bot is still in chat
+  lastActivity: text("last_activity").notNull().default(sql`now()`), // Last message time
+  createdAt: text("created_at").notNull().default(sql`now()`), // When chat was created
+});
+
+export const webMessages = pgTable("web_messages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  targetChatId: text("target_chat_id").notNull(), // Telegram chat to send to
+  targetUserId: text("target_user_id"), // Specific user ID (for private messages)
+  messageText: text("message_text").notNull(), // Message to send
+  sent: boolean("sent").default(false), // Whether message was sent
+  sentAt: text("sent_at"), // When message was sent
+  createdAt: text("created_at").notNull().default(sql`now()`), // When message was created
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -81,6 +112,18 @@ export const insertPenaltyCheckSchema = createInsertSchema(penaltyChecks).omit({
   id: true,
 });
 
+export const insertMessageSchema = createInsertSchema(messages).omit({
+  id: true,
+});
+
+export const insertChatSchema = createInsertSchema(chats).omit({
+  id: true,
+});
+
+export const insertWebMessageSchema = createInsertSchema(webMessages).omit({
+  id: true,
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type BotUser = typeof botUsers.$inferSelect;
@@ -91,3 +134,9 @@ export type AdSubscription = typeof adSubscriptions.$inferSelect;
 export type InsertAdSubscription = z.infer<typeof insertAdSubscriptionSchema>;
 export type PenaltyCheck = typeof penaltyChecks.$inferSelect;
 export type InsertPenaltyCheck = z.infer<typeof insertPenaltyCheckSchema>;
+export type Message = typeof messages.$inferSelect;
+export type InsertMessage = z.infer<typeof insertMessageSchema>;
+export type Chat = typeof chats.$inferSelect;
+export type InsertChat = z.infer<typeof insertChatSchema>;
+export type WebMessage = typeof webMessages.$inferSelect;
+export type InsertWebMessage = z.infer<typeof insertWebMessageSchema>;

@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription, type PenaltyCheck, type InsertPenaltyCheck } from "@shared/schema";
+import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription, type PenaltyCheck, type InsertPenaltyCheck, type Message, type InsertMessage, type Chat, type InsertChat, type WebMessage, type InsertWebMessage } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
@@ -39,6 +39,23 @@ export interface IStorage {
   createPenaltyCheck(penaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck>;
   getPendingPenaltyChecks(): Promise<PenaltyCheck[]>;
   updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null>;
+
+  // Message methods
+  createMessage(message: InsertMessage): Promise<Message>;
+  getMessages(): Promise<Message[]>;
+  getMessagesByChat(chatId?: string): Promise<Message[]>;
+  getRecentMessages(chatId: string, limit?: number): Promise<Message[]>;
+
+  // Chat methods
+  createChat(chat: InsertChat): Promise<Chat>;
+  getChats(): Promise<Chat[]>;
+  getChat(telegramChatId: string): Promise<Chat | null>;
+  updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null>;
+
+  // Web message methods
+  createWebMessage(webMessage: InsertWebMessage): Promise<WebMessage>;
+  getPendingWebMessages(): Promise<WebMessage[]>;
+  markWebMessageSent(id: string): Promise<WebMessage | null>;
 }
 
 export class FileStorage implements IStorage {
@@ -48,6 +65,9 @@ export class FileStorage implements IStorage {
   private adTasksFile: string;
   private adSubscriptionsFile: string;
   private penaltyChecksFile: string;
+  private messagesFile: string;
+  private chatsFile: string;
+  private webMessagesFile: string;
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -56,6 +76,9 @@ export class FileStorage implements IStorage {
     this.adTasksFile = join(this.dataDir, 'ad_tasks.json');
     this.adSubscriptionsFile = join(this.dataDir, 'ad_subscriptions.json');
     this.penaltyChecksFile = join(this.dataDir, 'penalty_checks.json');
+    this.messagesFile = join(this.dataDir, 'messages.json');
+    this.chatsFile = join(this.dataDir, 'chats.json');
+    this.webMessagesFile = join(this.dataDir, 'web_messages.json');
     this.ensureDataDirectory();
   }
 
@@ -123,6 +146,30 @@ export class FileStorage implements IStorage {
 
   private async savePenaltyChecks(penaltyChecks: PenaltyCheck[]): Promise<void> {
     await this.writeJsonFile(this.penaltyChecksFile, penaltyChecks);
+  }
+
+  async getMessages(): Promise<Message[]> {
+    return await this.readJsonFile(this.messagesFile, []);
+  }
+
+  private async saveMessages(messages: Message[]): Promise<void> {
+    await this.writeJsonFile(this.messagesFile, messages);
+  }
+
+  async getChats(): Promise<Chat[]> {
+    return await this.readJsonFile(this.chatsFile, []);
+  }
+
+  private async saveChats(chats: Chat[]): Promise<void> {
+    await this.writeJsonFile(this.chatsFile, chats);
+  }
+
+  private async getWebMessages(): Promise<WebMessage[]> {
+    return await this.readJsonFile(this.webMessagesFile, []);
+  }
+
+  private async saveWebMessages(webMessages: WebMessage[]): Promise<void> {
+    await this.writeJsonFile(this.webMessagesFile, webMessages);
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -374,6 +421,115 @@ export class FileStorage implements IStorage {
     penaltyChecks[checkIndex] = updatedCheck;
     await this.savePenaltyChecks(penaltyChecks);
     return updatedCheck;
+  }
+
+  // Message methods
+  async createMessage(insertMessage: InsertMessage): Promise<Message> {
+    const messages = await this.getMessages();
+    const id = randomUUID();
+    const message: Message = {
+      ...insertMessage,
+      id,
+      createdAt: new Date().toISOString()
+    };
+    messages.push(message);
+    await this.saveMessages(messages);
+    return message;
+  }
+
+  async getMessagesByChat(chatId?: string): Promise<Message[]> {
+    const messages = await this.getMessages();
+    if (chatId) {
+      return messages.filter(msg => msg.telegramChatId === chatId);
+    }
+    return messages;
+  }
+
+  async getRecentMessages(chatId: string, limit: number = 50): Promise<Message[]> {
+    const messages = await this.readJsonFile(this.messagesFile, []);
+    return messages
+      .filter(msg => msg.telegramChatId === chatId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit)
+      .reverse(); // Return in chronological order
+  }
+
+  // Chat methods
+  async createChat(insertChat: InsertChat): Promise<Chat> {
+    const chats = await this.getChats();
+    const id = randomUUID();
+    const chat: Chat = {
+      ...insertChat,
+      id,
+      isActive: insertChat.isActive ?? true,
+      lastActivity: new Date().toISOString(),
+      createdAt: new Date().toISOString()
+    };
+    chats.push(chat);
+    await this.saveChats(chats);
+    return chat;
+  }
+
+  async getChats(): Promise<Chat[]> {
+    return await this.readJsonFile(this.chatsFile, []);
+  }
+
+  async getChat(telegramChatId: string): Promise<Chat | null> {
+    const chats = await this.getChats();
+    return chats.find(chat => chat.telegramChatId === telegramChatId) || null;
+  }
+
+  async updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null> {
+    const chats = await this.getChats();
+    const chatIndex = chats.findIndex(chat => chat.telegramChatId === telegramChatId);
+
+    if (chatIndex === -1) {
+      return null;
+    }
+
+    const updatedChat: Chat = { ...chats[chatIndex], ...updates };
+    chats[chatIndex] = updatedChat;
+    await this.saveChats(chats);
+    return updatedChat;
+  }
+
+  // Web message methods
+  async createWebMessage(insertWebMessage: InsertWebMessage): Promise<WebMessage> {
+    const webMessages = await this.getWebMessages();
+    const id = randomUUID();
+    const webMessage: WebMessage = {
+      ...insertWebMessage,
+      id,
+      sent: insertWebMessage.sent ?? false,
+      sentAt: insertWebMessage.sentAt || null,
+      createdAt: new Date().toISOString()
+    };
+    webMessages.push(webMessage);
+    await this.saveWebMessages(webMessages);
+    return webMessage;
+  }
+
+  async getPendingWebMessages(): Promise<WebMessage[]> {
+    const webMessages = await this.getWebMessages();
+    return webMessages.filter(msg => !msg.sent);
+  }
+
+  async markWebMessageSent(id: string): Promise<WebMessage | null> {
+    const webMessages = await this.getWebMessages();
+    const msgIndex = webMessages.findIndex(msg => msg.id === id);
+
+    if (msgIndex === -1) {
+      return null;
+    }
+
+    const updatedMsg: WebMessage = { 
+      ...webMessages[msgIndex], 
+      sent: true, 
+      sentAt: new Date().toISOString() 
+    };
+    webMessages[msgIndex] = updatedMsg;
+    await this.saveWebMessages(webMessages);
+    return updatedMsg;
   }
 }
 

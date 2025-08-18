@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { User, Users, UserCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { User, Users, UserCheck, Settings } from "lucide-react";
+import { Link } from "wouter";
 import type { BotUser } from "@shared/schema";
 
 export default function Home() {
@@ -55,12 +57,22 @@ export default function Home() {
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-4" data-testid="home-page">
       <div className="max-w-6xl mx-auto">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2" data-testid="page-title">
-            Телеграм Бот - Пользователи
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400" data-testid="page-description">
-            Система управления пользователями телеграм бота
-          </p>
+          <div className="flex justify-between items-center mb-4">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2" data-testid="page-title">
+                Телеграм Бот - Пользователи
+              </h1>
+              <p className="text-gray-600 dark:text-gray-400" data-testid="page-description">
+                Система управления пользователями телеграм бота
+              </p>
+            </div>
+            <Link href="/admin">
+              <Button data-testid="button-admin-panel">
+                <Settings className="h-4 w-4 mr-2" />
+                Админ-панель
+              </Button>
+            </Link>
+          </div>
         </div>
 
         <div className="grid gap-6 md:grid-cols-3 mb-8">

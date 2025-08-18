@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertBotUserSchema } from "@shared/schema";
+import { insertBotUserSchema, insertMessageSchema, insertChatSchema, insertWebMessageSchema } from "@shared/schema";
 import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -82,6 +82,124 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(updatedUser);
     } catch (error) {
       res.status(500).json({ message: "Failed to update user" });
+    }
+  });
+
+  // Messages API endpoints
+  app.get("/api/messages", async (req, res) => {
+    try {
+      const { chatId } = req.query;
+      const messages = await storage.getMessagesByChat(chatId as string);
+      res.json(messages);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch messages" });
+    }
+  });
+
+  app.get("/api/messages/:chatId/recent", async (req, res) => {
+    try {
+      const { chatId } = req.params;
+      const { limit } = req.query;
+      const messages = await storage.getRecentMessages(chatId, limit ? parseInt(limit as string) : 50);
+      res.json(messages);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch recent messages" });
+    }
+  });
+
+  app.post("/api/messages", async (req, res) => {
+    try {
+      const validatedData = insertMessageSchema.parse(req.body);
+      const message = await storage.createMessage(validatedData);
+      res.status(201).json(message);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create message" });
+    }
+  });
+
+  // Chats API endpoints
+  app.get("/api/chats", async (req, res) => {
+    try {
+      const chats = await storage.getChats();
+      res.json(chats);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch chats" });
+    }
+  });
+
+  app.get("/api/chats/:telegramChatId", async (req, res) => {
+    try {
+      const { telegramChatId } = req.params;
+      const chat = await storage.getChat(telegramChatId);
+      
+      if (!chat) {
+        return res.status(404).json({ message: "Chat not found" });
+      }
+      
+      res.json(chat);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch chat" });
+    }
+  });
+
+  app.post("/api/chats", async (req, res) => {
+    try {
+      const validatedData = insertChatSchema.parse(req.body);
+      
+      // Check if chat already exists
+      const existingChat = await storage.getChat(validatedData.telegramChatId);
+      if (existingChat) {
+        return res.status(409).json({ message: "Chat already exists" });
+      }
+      
+      const chat = await storage.createChat(validatedData);
+      res.status(201).json(chat);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create chat" });
+    }
+  });
+
+  // Web messages API endpoints  
+  app.get("/api/web-messages", async (req, res) => {
+    try {
+      const webMessages = await storage.getPendingWebMessages();
+      res.json(webMessages);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch web messages" });
+    }
+  });
+
+  app.post("/api/web-messages", async (req, res) => {
+    try {
+      const validatedData = insertWebMessageSchema.parse(req.body);
+      const webMessage = await storage.createWebMessage(validatedData);
+      res.status(201).json(webMessage);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create web message" });
+    }
+  });
+
+  app.patch("/api/web-messages/:id/sent", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const webMessage = await storage.markWebMessageSent(id);
+      
+      if (!webMessage) {
+        return res.status(404).json({ message: "Web message not found" });
+      }
+      
+      res.json(webMessage);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to mark message as sent" });
     }
   });
 

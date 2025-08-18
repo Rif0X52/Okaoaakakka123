@@ -166,12 +166,47 @@ export function setupBot() {
     }
   });
 
-  // Handle text messages (for nickname input and menu buttons)
+  // Handle all messages for logging and web interface integration
   bot.on('message', async (msg) => {
-    if (msg.text?.startsWith('/')) return; // Ignore commands
-
-    const chatId = msg.chat.id;
+    const chatId = msg.chat.id.toString();
     const telegramId = msg.from?.id.toString() || '';
+    const userName = msg.from?.first_name || msg.from?.username || 'Неизвестно';
+    const messageText = msg.text || msg.caption || '';
+    const messageType = msg.photo ? 'photo' : msg.document ? 'document' : msg.video ? 'video' : 'text';
+
+    // Save message to database
+    try {
+      await storage.createMessage({
+        telegramChatId: chatId,
+        telegramUserId: telegramId,
+        userName,
+        messageText,
+        messageType,
+        isFromBot: false
+      });
+
+      // Create or update chat information
+      let chat = await storage.getChat(chatId);
+      if (!chat) {
+        await storage.createChat({
+          telegramChatId: chatId,
+          chatTitle: msg.chat.title || (msg.chat.type === 'private' ? userName : 'Приватный чат'),
+          chatType: msg.chat.type,
+          isActive: true
+        });
+      } else {
+        await storage.updateChat(chatId, {
+          lastActivity: new Date().toISOString(),
+          isActive: true
+        });
+      }
+    } catch (error) {
+      log(`Error saving message: ${error}`);
+    }
+
+    // Handle commands
+    if (msg.text?.startsWith('/')) return;
+
     const text = msg.text || '';
 
     try {
@@ -2273,6 +2308,44 @@ async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount
     log(`Error sending admin task deletion notification: ${error}`);
   }
 }
+
+// Function to process web messages and send them via bot
+export async function processWebMessages() {
+  try {
+    const webMessages = await storage.getUnprocessedWebMessages();
+    
+    for (const message of webMessages) {
+      try {
+        await bot.sendMessage(message.targetUserId, message.messageText);
+        
+        // Mark as processed
+        await storage.markWebMessageAsProcessed(message.id);
+        
+        // Save the sent message to regular messages table
+        await storage.createMessage({
+          telegramChatId: message.targetUserId,
+          telegramUserId: 'web',
+          userName: 'Администратор',
+          messageText: message.messageText,
+          messageType: 'text',
+          isFromBot: true
+        });
+        
+        log(`Web message sent to ${message.targetUserId}: ${message.messageText}`);
+      } catch (error) {
+        log(`Error sending web message to ${message.targetUserId}: ${error}`);
+        
+        // Mark as failed
+        await storage.markWebMessageAsProcessed(message.id, false);
+      }
+    }
+  } catch (error) {
+    log(`Error processing web messages: ${error}`);
+  }
+}
+
+// Start periodic web message processing
+setInterval(processWebMessages, 3000); // Check every 3 seconds
 
 // Start penalty checking (run every minute)
 setInterval(checkPendingPenalties, 60 * 1000); // Check every minute
