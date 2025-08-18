@@ -2094,18 +2094,20 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
 // Task Management Functions
 async function showMyTasks(chatId: number, user: BotUser) {
   try {
-    const userTasks = await storage.getUserAdTasks(user.id);
+    const allUserTasks = await storage.getUserAdTasks(user.id);
+    // Показываем только активные задания
+    const userTasks = allUserTasks.filter(task => task.isActive);
     
     if (userTasks.length === 0) {
       await bot.sendMessage(chatId, `Мои задания
       
-У вас пока нет созданных заданий.`);
+У вас пока нет активных заданий.`);
       return;
     }
 
     let tasksText = `Мои задания
     
-Ваши созданные задания:
+Ваши активные задания:
 
 `;
 
@@ -2154,6 +2156,12 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
       return;
     }
 
+    // Проверяем, что задание еще активно (не удалено ранее)
+    if (!task.isActive) {
+      await bot.sendMessage(chatId, `❌ Задание "${task.title}" уже было удалено ранее.`);
+      return;
+    }
+
     const subscribersGot = parseInt(task.subscribersGot || '0');
     const subscribersNeeded = parseInt(task.subscribersNeeded);
     const isCompleted = subscribersGot >= subscribersNeeded;
@@ -2165,10 +2173,10 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
       return;
     }
 
-    // Подсчет возврата средств
-    const totalAmount = parseInt(task.totalAmount);
-    const remainingAmount = parseInt(task.remainingAmount);
-    const refundAmount = remainingAmount;
+    // Правильный подсчет возврата средств
+    const rewardPerSubscriber = parseInt(task.rewardPerSubscriber);
+    const remainingSubscribers = subscribersNeeded - subscribersGot;
+    const refundAmount = remainingSubscribers * rewardPerSubscriber;
 
     const confirmText = `⚠️ Подтвердите удаление задания
 
@@ -2206,6 +2214,12 @@ async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) 
       return;
     }
 
+    // Проверяем, что задание еще активно
+    if (!task.isActive) {
+      await bot.sendMessage(chatId, `❌ Задание "${task.title}" уже было удалено ранее.`);
+      return;
+    }
+
     const subscribersGot = parseInt(task.subscribersGot || '0');
     const subscribersNeeded = parseInt(task.subscribersNeeded);
     const isCompleted = subscribersGot >= subscribersNeeded;
@@ -2215,8 +2229,10 @@ async function confirmDeleteTask(chatId: number, user: BotUser, taskId: string) 
       return;
     }
 
-    // Возвращаем оставшиеся средства
-    const refundAmount = parseInt(task.remainingAmount);
+    // Правильно рассчитываем возврат: количество оставшихся подписчиков * цену за подписчика
+    const rewardPerSubscriber = parseInt(task.rewardPerSubscriber);
+    const remainingSubscribers = subscribersNeeded - subscribersGot;
+    const refundAmount = remainingSubscribers * rewardPerSubscriber;
     const userCurrentBalance = parseInt(user.hamsters || '0');
     const newBalance = userCurrentBalance + refundAmount;
     
