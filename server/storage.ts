@@ -55,7 +55,10 @@ export interface IStorage {
   // Web message methods
   createWebMessage(webMessage: InsertWebMessage): Promise<WebMessage>;
   getPendingWebMessages(): Promise<WebMessage[]>;
+  getUnprocessedWebMessages(): Promise<WebMessage[]>;
+  markWebMessageAsProcessed(id: string, success?: boolean): Promise<WebMessage | null>;
   markWebMessageSent(id: string): Promise<WebMessage | null>;
+  getUserAdTasks(userId: string): Promise<AdTask[]>;
 }
 
 export class FileStorage implements IStorage {
@@ -509,6 +512,27 @@ export class FileStorage implements IStorage {
     return this.webMessages.filter(msg => !msg.sent);
   }
 
+  async getUnprocessedWebMessages(): Promise<WebMessage[]> {
+    return this.webMessages.filter(msg => !msg.sent);
+  }
+
+  async markWebMessageAsProcessed(id: string, success: boolean = true): Promise<WebMessage | null> {
+    const msgIndex = this.webMessages.findIndex(msg => msg.id === id);
+
+    if (msgIndex === -1) {
+      return null;
+    }
+
+    const updatedMsg: WebMessage = { 
+      ...this.webMessages[msgIndex], 
+      sent: success, 
+      sentAt: success ? new Date().toISOString() : null
+    };
+    this.webMessages[msgIndex] = updatedMsg;
+    await this.saveWebMessages(this.webMessages);
+    return updatedMsg;
+  }
+
   async markWebMessageSent(id: string): Promise<WebMessage | null> {
     const msgIndex = this.webMessages.findIndex(msg => msg.id === id);
 
@@ -524,6 +548,10 @@ export class FileStorage implements IStorage {
     this.webMessages[msgIndex] = updatedMsg;
     await this.saveWebMessages(this.webMessages);
     return updatedMsg;
+  }
+
+  async getUserAdTasks(userId: string): Promise<AdTask[]> {
+    return this.adTasks.filter(task => task.creatorId === userId);
   }
 }
 
