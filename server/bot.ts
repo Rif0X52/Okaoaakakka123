@@ -4037,7 +4037,7 @@ async function handleAntiSpamModeration(msg: any) {
       return;
     }
 
-    // Check for links and spam patterns
+    // Check for visible links and spam patterns in text
     const linkPatterns = [
       /https?:\/\/[^\s]+/gi,
       /t\.me\/[^\s]+/gi,
@@ -4051,28 +4051,56 @@ async function handleAntiSpamModeration(msg: any) {
       /заработок/gi
     ];
 
-    const containsSpam = linkPatterns.some(pattern => pattern.test(text.toLowerCase()));
+    let containsSpam = linkPatterns.some(pattern => pattern.test(text.toLowerCase()));
+
+    // Check for hidden inline links in message entities
+    if (msg.entities && msg.entities.length > 0) {
+      for (const entity of msg.entities) {
+        // Check for text_link entities (hidden inline links)
+        if (entity.type === 'text_link' && entity.url) {
+          containsSpam = true;
+          log(`Hidden inline link detected: ${entity.url}`);
+          break;
+        }
+        
+        // Check for URL entities
+        if (entity.type === 'url') {
+          containsSpam = true;
+          break;
+        }
+        
+        // Check for mention entities
+        if (entity.type === 'mention') {
+          containsSpam = true;
+          break;
+        }
+      }
+    }
 
     if (containsSpam) {
       // Delete the message
       await bot.deleteMessage(chatId, msg.message_id);
       
       // Send warning message (will auto-delete after 10 seconds)
-      const warningMsg = await bot.sendMessage(chatId, 
-        `⚠️ Сообщение от ${msg.from.first_name} удалено (содержит рекламу/ссылки).`,
-        { reply_to_message_id: msg.message_id }
-      );
+      try {
+        const warningMsg = await bot.sendMessage(chatId, 
+          `⚠️ Сообщение от ${msg.from.first_name} удалено (содержит рекламу/ссылки).`
+        );
 
-      // Delete warning message after 10 seconds
-      setTimeout(async () => {
-        try {
-          await bot.deleteMessage(chatId, warningMsg.message_id);
-        } catch (error) {
-          // Ignore if message is already deleted
-        }
-      }, 10000);
+        // Delete warning message after 10 seconds
+        setTimeout(async () => {
+          try {
+            await bot.deleteMessage(chatId, warningMsg.message_id);
+          } catch (error) {
+            // Ignore if message is already deleted
+          }
+        }, 10000);
+      } catch (error) {
+        // Don't try to reply to deleted message
+        log(`Warning message not sent (original message already deleted): ${error}`);
+      }
 
-      log(`Spam message deleted in chat ${chatId} from user ${userId}: ${text.substring(0, 50)}...`);
+      log(`Spam message deleted in chat ${chatId} from user ${userId}: ${text.substring(0, 50)}... (entities: ${msg.entities?.length || 0})`);
     }
   } catch (error) {
     log(`Error in anti-spam moderation: ${error}`);
