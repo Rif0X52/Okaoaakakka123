@@ -3947,14 +3947,23 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
   const userId = msg.from.id.toString();
 
   try {
-    // Check if user is bot admin (can manage any chat) or chat owner
+    // Check if user is bot admin (can manage any chat)
     const isBotAdmin = userId === '7799297944'; // Admin telegram ID
+    
+    log(`Anti-spam toggle: User ${userId}, isBotAdmin: ${isBotAdmin}`);
     
     if (!isBotAdmin) {
       // If not bot admin, check if user is chat owner
-      const chatMember = await bot.getChatMember(chatId, parseInt(userId));
-      if (chatMember.status !== 'creator') {
-        await bot.sendMessage(chatId, 'Только владелец чата или администратор бота может управлять настройками модерации.', {
+      try {
+        const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+        if (chatMember.status !== 'creator') {
+          await bot.sendMessage(chatId, 'Только владелец чата или администратор бота может управлять настройками модерации.', {
+            reply_to_message_id: msg.message_id
+          });
+          return;
+        }
+      } catch (error) {
+        await bot.sendMessage(chatId, 'Ошибка при проверке прав доступа.', {
           reply_to_message_id: msg.message_id
         });
         return;
@@ -3975,11 +3984,12 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
     }
 
     const statusText = enabled ? 'включена - ссылки удаляются' : 'отключена - ссылки разрешены всем';
-    await bot.sendMessage(chatId, `✅ Модерация рекламы ${statusText}.`, {
+    const userRole = userId === '7799297944' ? '(админ бота)' : '(владелец чата)';
+    await bot.sendMessage(chatId, `✅ Модерация рекламы ${statusText} ${userRole}.`, {
       reply_to_message_id: msg.message_id
     });
 
-    log(`Anti-spam toggled in chat ${chatId}: ${enabled}`);
+    log(`Anti-spam toggled in chat ${chatId}: ${enabled} by user ${userId}`);
   } catch (error) {
     log(`Error toggling anti-spam: ${error}`);
     await bot.sendMessage(chatId, 'Ошибка при изменении настроек модерации.', {
