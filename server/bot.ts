@@ -622,6 +622,9 @@ export function setupBot() {
         case 'show_commands':
           await showCommands(chatId, user);
           break;
+        case 'support_contact':
+          await showSupportContact(chatId);
+          break;
         default:
           // Handle account switching
           if (data.startsWith('switch_to_')) {
@@ -914,7 +917,8 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
-    [{ text: 'Команды', callback_data: 'show_commands' }]
+    [{ text: 'Команды', callback_data: 'show_commands' }],
+    [{ text: '📞 Поддержка', callback_data: 'support_contact' }]
   ];
 
   // Add create account button if user has less than 3 accounts
@@ -4139,6 +4143,25 @@ async function showCommands(chatId: number, user: BotUser) {
 • Владельцы, администраторы чатов и админ бота освобождены от модерации`;
 
   await bot.sendMessage(chatId, commandsText);
+}
+
+async function showSupportContact(chatId: number) {
+  const supportText = `📞 Техническая поддержка
+
+Если у вас возникли вопросы или проблемы с ботом, обратитесь к администратору:
+
+👤 @tg_sendo
+
+Мы поможем вам решить любые вопросы!`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '👤 Связаться с поддержкой', url: 'https://t.me/tg_sendo' }],
+      [{ text: 'Назад к дополнительным настройкам', callback_data: 'additional_menu' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, supportText, { reply_markup: keyboard });
 }
 
 // Stub functions for missing handlers
