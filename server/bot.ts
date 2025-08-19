@@ -661,6 +661,15 @@ export function setupBot() {
         case 'cancel_delete_clan':
           await showMyClan(chatId, user);
           break;
+        case 'leave_clan':
+          await confirmLeaveClan(chatId, user);
+          break;
+        case 'confirm_leave_clan':
+          await leaveClan(chatId, user);
+          break;
+        case 'cancel_leave_clan':
+          await showMyClan(chatId, user);
+          break;
         case 'claim_clan_bonus':
           await handleClanBonusClaim(user.telegramId, chatId);
           break;
@@ -4507,7 +4516,19 @@ async function showMyClan(chatId: number, user: BotUser) {
           text: 'Удалить клан',
           callback_data: 'delete_clan'
         }]);
+      } else if (isDeputy) {
+        // Заместитель может выйти из клана
+        buttons.push([{
+          text: 'Выйти из клана',
+          callback_data: 'leave_clan'
+        }]);
       }
+    } else {
+      // Обычные участники могут выйти из клана
+      buttons.push([{
+        text: 'Выйти из клана',
+        callback_data: 'leave_clan'
+      }]);
     }
 
     buttons.push([{
@@ -5608,6 +5629,92 @@ async function confirmRemoveMember(chatId: number, admin: BotUser, memberId: str
   } catch (error) {
     log(`Error confirming remove member: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при удалении участника.');
+  }
+}
+
+// Подтвердить выход из клана
+async function confirmLeaveClan(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+    
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане.');
+      return;
+    }
+
+    // Владелец не может выйти из клана - только удалить его
+    if (userClan.ownerId === user.id) {
+      await bot.sendMessage(chatId, 'Владелец клана не может выйти из клана. Удалите клан или передайте права другому участнику.');
+      return;
+    }
+
+    const confirmText = `Выход из клана\n\n` +
+      `Вы уверены, что хотите покинуть клан "${userClan.name}"?\n\n` +
+      `${userClan.deputyId === user.id ? 'Внимание: Вы потеряете права заместителя клана!' : ''}`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: 'Да, выйти', callback_data: 'confirm_leave_clan' },
+          { text: 'Отменить', callback_data: 'cancel_leave_clan' }
+        ]
+      ]
+    };
+
+    await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error confirming leave clan: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка.');
+  }
+}
+
+// Выйти из клана
+async function leaveClan(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+    
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане.');
+      return;
+    }
+
+    // Владелец не может выйти из клана
+    if (userClan.ownerId === user.id) {
+      await bot.sendMessage(chatId, 'Владелец клана не может выйти из клана.');
+      return;
+    }
+
+    const isDeputy = userClan.deputyId === user.id;
+
+    // Если заместитель выходит, убираем его статус
+    if (isDeputy) {
+      await storage.setClanDeputy(userClan.id, null);
+    }
+
+    // Удаляем участника из клана
+    await storage.removeClanMember(user.id);
+
+    await bot.sendMessage(chatId, 
+      `Вы покинули клан "${userClan.name}".\n\n` +
+      `${isDeputy ? 'Ваши права заместителя сняты.' : ''}`
+    );
+
+    // Уведомляем владельца клана
+    const owner = await storage.getBotUser(userClan.ownerId);
+    if (owner) {
+      await bot.sendMessage(owner.telegramId, 
+        `${user.nickname} покинул клан "${userClan.name}".\n\n` +
+        `${isDeputy ? `${user.nickname} больше не является заместителем.` : ''}`
+      );
+    }
+
+    // Показываем меню кланов
+    setTimeout(() => showClanMenu(chatId, user), 1000);
+
+    log(`${user.nickname} left clan ${userClan.name}${isDeputy ? ' (was deputy)' : ''}`);
+  } catch (error) {
+    log(`Error leaving clan: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при выходе из клана.');
   }
 }
 
