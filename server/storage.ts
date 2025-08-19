@@ -2,7 +2,7 @@ import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTa
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
-import { notifyAdminTaskCreated } from "./notifications";
+import { notifyAdminTaskCreated, notifyAdminClanCreated, notifyAdminClanDeleted } from "./notifications";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -969,6 +969,19 @@ export class FileStorage implements IStorage {
     };
     this.clans.push(clan);
     await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
+    
+    // Notify admin about clan creation
+    try {
+      const creator = await this.getBotUser(clanData.ownerId);
+      await notifyAdminClanCreated(
+        creator?.nickname || 'Unknown',
+        creator?.telegramId || clanData.ownerId,
+        clan.name
+      );
+    } catch (error) {
+      console.log(`Failed to notify admin about clan creation: ${error}`);
+    }
+    
     return clan;
   }
 
@@ -990,9 +1003,24 @@ export class FileStorage implements IStorage {
     return null;
   }
 
-  async deleteClan(clanId: string): Promise<boolean> {
+  async deleteClan(clanId: string, deletedById?: string): Promise<boolean> {
     const clanIndex = this.clans.findIndex(clan => clan.id === clanId);
     if (clanIndex !== -1) {
+      const clan = this.clans[clanIndex];
+      
+      // Notify admin about clan deletion
+      try {
+        const deleter = deletedById ? await this.getBotUser(deletedById) : null;
+        await notifyAdminClanDeleted(
+          clan.name,
+          clan.id,
+          deleter?.nickname || 'System',
+          deleter?.telegramId || 'system'
+        );
+      } catch (error) {
+        console.log(`Failed to notify admin about clan deletion: ${error}`);
+      }
+      
       this.clans.splice(clanIndex, 1);
       // Удаляем всех участников клана
       this.clanMemberships = this.clanMemberships.filter(membership => membership.clanId !== clanId);

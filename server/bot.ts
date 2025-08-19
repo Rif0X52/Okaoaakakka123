@@ -5,7 +5,7 @@ import type { BotUser, AdTask } from '@shared/schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { notifyAdminError as notifyError, notifyAdminTaskCreated, notifyAdminUserRegistered } from './notifications';
+import { notifyAdminError as notifyError, notifyAdminTaskCreated, notifyAdminUserRegistered, notifyAdminClanCreated, notifyAdminClanDeleted, notifyAdminPenalty } from './notifications';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
@@ -3068,7 +3068,7 @@ async function checkPendingPenalties() {
           );
 
           // Notify admin about penalty
-          await notifyAdminPenalty(user.nickname || user.telegramId, task.title, penaltyAmount, newBalance);
+          await notifyAdminPenalty(user.nickname || user.telegramId, user.telegramId, penaltyAmount.toString(), `Отписка от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}`);
 
           log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 7 days)`);
 
@@ -3086,23 +3086,7 @@ async function checkPendingPenalties() {
   }
 }
 
-// Notify admin about applied penalty
-async function notifyAdminPenalty(userNickname: string, taskTitle: string, penaltyAmount: number, newBalance: number) {
-  try {
-    const adminMessage = `Штраф применен!
 
-Пользователь: ${userNickname}
-Задание: ${taskTitle}
-Размер штрафа: ${penaltyAmount} хамяфков
-Новый баланс: ${newBalance} хамяфков
-Дата: ${new Date().toLocaleString('ru-RU')}`;
-
-    await notifyAllAdmins(adminMessage);
-    log(`Admin notification sent for penalty: ${userNickname}`);
-  } catch (error) {
-    log(`Error sending admin penalty notification: ${error}`);
-  }
-}
 
 // Balance check function
 async function handleBalanceCheck(msg: any) {

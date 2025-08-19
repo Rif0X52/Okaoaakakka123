@@ -62,6 +62,53 @@ export async function notifyAdminUserRegistered(nickname: string, telegramId: st
   }
 }
 
+export async function notifyAdminClanCreated(creatorNickname: string, creatorId: string, clanName: string) {
+  try {
+    const timestamp = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+    let message = `🏰 НОВЫЙ КЛАН СОЗДАН\n\n`;
+    message += `👤 Создатель: ${creatorNickname} (ID: ${creatorId})\n`;
+    message += `🏷️ Название клана: ${clanName}\n`;
+    message += `⏰ ${timestamp}`;
+    
+    await notificationBot.sendMessage(ADMIN_ID, message);
+    log(`Admin notified about clan creation by ${creatorNickname}`);
+  } catch (error) {
+    log(`Failed to notify admin about clan creation: ${error}`);
+  }
+}
+
+export async function notifyAdminClanDeleted(clanName: string, clanId: string, deletedByNickname: string, deletedById: string) {
+  try {
+    const timestamp = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+    let message = `🗑️ КЛАН УДАЛЕН\n\n`;
+    message += `🏷️ Название: ${clanName}\n`;
+    message += `🆔 ID клана: ${clanId}\n`;
+    message += `👤 Удалил: ${deletedByNickname} (ID: ${deletedById})\n`;
+    message += `⏰ ${timestamp}`;
+    
+    await notificationBot.sendMessage(ADMIN_ID, message);
+    log(`Admin notified about clan deletion: ${clanName}`);
+  } catch (error) {
+    log(`Failed to notify admin about clan deletion: ${error}`);
+  }
+}
+
+export async function notifyAdminPenalty(userNickname: string, userId: string, penaltyAmount: string, reason: string) {
+  try {
+    const timestamp = new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+    let message = `⚠️ ШТРАФ ВЫДАН\n\n`;
+    message += `👤 Пользователь: ${userNickname} (ID: ${userId})\n`;
+    message += `💸 Сумма штрафа: ${penaltyAmount} хамяфков\n`;
+    message += `📋 Причина: ${reason}\n`;
+    message += `⏰ ${timestamp}`;
+    
+    await notificationBot.sendMessage(ADMIN_ID, message);
+    log(`Admin notified about penalty issued to ${userNickname}`);
+  } catch (error) {
+    log(`Failed to notify admin about penalty: ${error}`);
+  }
+}
+
 function getTaskTypeText(type: string): string {
   switch (type) {
     case 'channel': return 'Подписка на канал';
