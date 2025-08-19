@@ -464,6 +464,8 @@ export function setupBot() {
           await handleTreasuryInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'searching_clans') {
           await handleClanSearchInput(Number(chatId), user, text);
+        } else if (user.registrationStep && user.registrationStep.startsWith('setting_deputy_')) {
+          await handleDeputyNicknameInput(Number(chatId), user, text);
         }
       }
 
@@ -5178,30 +5180,30 @@ async function showClanRequests(chatId: number, admin: BotUser, clanId: string) 
 
     if (requests.length === 0) {
       await bot.sendMessage(chatId, 
-        `📨 Запросы в клан "${clan?.name}"\n\n` +
+        `Запросы в клан "${clan?.name}"\n\n` +
         `Нет активных запросов на вступление.`
       );
       return;
     }
 
-    let requestText = `📨 Запросы в клан "${clan?.name}"\n\n`;
+    let requestText = `Запросы в клан "${clan?.name}"\n\n`;
     const buttons = [];
 
     for (const request of requests.slice(0, 10)) {
       const requestUser = await storage.getBotUser(request.userId);
       if (requestUser) {
-        requestText += `👤 ${requestUser.nickname}\n`;
-        requestText += `💰 Баланс: ${requestUser.hamsters} хамяфков\n`;
-        requestText += `📅 ${new Date(request.requestedAt).toLocaleDateString('ru-RU')}\n\n`;
+        requestText += `${requestUser.nickname}\n`;
+        requestText += `Баланс: ${requestUser.hamsters} хамяфков\n`;
+        requestText += `${new Date(request.requestedAt).toLocaleDateString('ru-RU')}\n\n`;
 
         buttons.push([
-          { text: `✅ Принять ${requestUser.nickname}`, callback_data: `accept_join_req_${request.id}` },
-          { text: `❌ Отклонить ${requestUser.nickname}`, callback_data: `reject_join_req_${request.id}` }
+          { text: `Принять ${requestUser.nickname}`, callback_data: `accept_join_req_${request.id}` },
+          { text: `Отклонить ${requestUser.nickname}`, callback_data: `reject_join_req_${request.id}` }
         ]);
       }
     }
 
-    buttons.push([{ text: '↩️ Назад к клану', callback_data: 'my_clan' }]);
+    buttons.push([{ text: 'Назад к клану', callback_data: 'my_clan' }]);
 
     const keyboard = { inline_keyboard: buttons };
     await bot.sendMessage(chatId, requestText, { reply_markup: keyboard });
@@ -5226,26 +5228,26 @@ async function startSetDeputy(chatId: number, owner: BotUser, clanId: string) {
       return;
     }
 
-    let membersText = `🛡️ Назначение заместителя\n\nВыберите участника:\n\n`;
-    const buttons = [];
+    // Показываем список участников и просим ввести никнейм
+    let membersText = `Назначение заместителя\n\nУчастники клана:\n\n`;
 
     for (const member of members) {
       if (member.userId !== owner.id) { // Исключаем владельца
         const memberUser = await storage.getBotUser(member.userId);
         if (memberUser) {
-          membersText += `👤 ${memberUser.nickname}\n`;
-          buttons.push([{
-            text: `🛡️ Назначить ${memberUser.nickname}`,
-            callback_data: `confirm_deputy_${member.userId}_${clanId}`
-          }]);
+          membersText += `${memberUser.nickname}\n`;
         }
       }
     }
 
-    buttons.push([{ text: '↩️ Назад к клану', callback_data: 'my_clan' }]);
+    membersText += `\nНапишите никнейм пользователя, которого хотите назначить заместителем:`;
 
-    const keyboard = { inline_keyboard: buttons };
-    await bot.sendMessage(chatId, membersText, { reply_markup: keyboard });
+    // Устанавливаем состояние ожидания ввода никнейма заместителя
+    await storage.updateBotUser(owner.id, {
+      registrationStep: `setting_deputy_${clanId}`
+    });
+
+    await bot.sendMessage(chatId, membersText);
   } catch (error) {
     log(`Error starting set deputy: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка.');
@@ -5284,6 +5286,72 @@ async function removeClanDeputy(chatId: number, owner: BotUser, clanId: string) 
   } catch (error) {
     log(`Error removing clan deputy: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при снятии заместителя.');
+  }
+}
+
+// Обработать ввод никнейма для назначения заместителем
+async function handleDeputyNicknameInput(chatId: number, owner: BotUser, nickname: string) {
+  try {
+    const registrationStep = owner.registrationStep;
+    if (!registrationStep || !registrationStep.startsWith('setting_deputy_')) {
+      return;
+    }
+
+    const clanId = registrationStep.replace('setting_deputy_', '');
+    
+    const clan = await storage.getClan(clanId);
+    if (!clan || clan.ownerId !== owner.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      await storage.updateBotUser(owner.id, { registrationStep: 'none' });
+      return;
+    }
+
+    // Найти пользователя по никнейму
+    const deputyUser = await storage.getBotUserByNickname(nickname);
+    if (!deputyUser) {
+      await bot.sendMessage(chatId, `Пользователь с никнеймом "${nickname}" не найден. Попробуйте еще раз:`);
+      return;
+    }
+
+    // Проверить, что пользователь состоит в этом клане
+    const userClan = await storage.getUserClan(deputyUser.id);
+    if (!userClan || userClan.id !== clanId) {
+      await bot.sendMessage(chatId, `Пользователь "${nickname}" не состоит в этом клане. Попробуйте еще раз:`);
+      return;
+    }
+
+    // Проверить, что это не владелец клана
+    if (deputyUser.id === owner.id) {
+      await bot.sendMessage(chatId, 'Вы не можете назначить себя заместителем. Попробуйте еще раз:');
+      return;
+    }
+
+    // Назначить заместителя
+    await storage.setClanDeputy(clanId, deputyUser.id);
+
+    // Сбросить состояние
+    await storage.updateBotUser(owner.id, { registrationStep: 'none' });
+
+    await bot.sendMessage(chatId, 
+      `${deputyUser.nickname} назначен заместителем клана "${clan.name}"!\n\n` +
+      `Заместитель получает все права администратора клана, кроме права удаления клана.`
+    );
+
+    // Уведомить нового заместителя
+    await bot.sendMessage(deputyUser.telegramId, 
+      `Поздравляем!\n\n` +
+      `Вы назначены заместителем клана "${clan.name}"!\n` +
+      `Теперь у вас есть права администратора клана.`
+    );
+
+    // Показать обновленную информацию о клане
+    setTimeout(() => showMyClan(chatId, owner), 1000);
+
+    log(`${deputyUser.nickname} appointed as deputy of clan ${clan.name} by ${owner.nickname}`);
+  } catch (error) {
+    log(`Error handling deputy nickname input: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при назначении заместителя.');
+    await storage.updateBotUser(owner.id, { registrationStep: 'none' });
   }
 }
 
