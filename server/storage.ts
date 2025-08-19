@@ -1030,7 +1030,6 @@ export class FileStorage implements IStorage {
   async getAllClans(): Promise<any[]> {
     return this.clans;
   }
-  }
 }
 
 export const storage = new FileStorage();
