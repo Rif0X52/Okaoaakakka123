@@ -4440,24 +4440,24 @@ async function showMyClan(chatId: number, user: BotUser) {
     const clanBonusStatus = await getClanBonusStatus(user.telegramId);
 
     let clanText = `Клан "${userClan.name}"\n\n`;
-    clanText += `👑 Владелец: ${ownerUser?.nickname || 'Неизвестен'}\n`;
+    clanText += `Владелец: ${ownerUser?.nickname || 'Неизвестен'}\n`;
     if (deputyUser) {
-      clanText += `🛡️ Заместитель: ${deputyUser.nickname}\n`;
+      clanText += `Заместитель: ${deputyUser.nickname}\n`;
     }
-    clanText += `👥 Участников: ${membersCount}/${userClan.maxMembers}\n`;
-    clanText += `💰 Казна: ${userClan.treasury} хамяфков`;
+    clanText += `Участников: ${membersCount}/${userClan.maxMembers}\n`;
+    clanText += `Казна: ${userClan.treasury} хамяфков`;
 
     const buttons = [];
 
     // Кнопка кланового бонуса
     buttons.push([{
-      text: clanBonusStatus.available ? '🎁 Клановый бонус (1000)' : `🎁 Клановый бонус (${clanBonusStatus.timeLeft})`,
+      text: clanBonusStatus.available ? 'Клановый бонус (1000)' : `Клановый бонус (${clanBonusStatus.timeLeft})`,
       callback_data: 'claim_clan_bonus'
     }]);
 
     // Кнопка пополнения казны
     buttons.push([{
-      text: '💰 Пополнить казну',
+      text: 'Пополнить казну',
       callback_data: 'add_to_treasury'
     }]);
 
@@ -4465,7 +4465,7 @@ async function showMyClan(chatId: number, user: BotUser) {
     if (isAdmin) {
       const pendingRequests = await storage.getClanJoinRequests(userClan.id);
       buttons.push([{
-        text: pendingRequests.length > 0 ? `📨 Запросы (${pendingRequests.length})` : '📨 Запросы',
+        text: pendingRequests.length > 0 ? `Запросы (${pendingRequests.length})` : 'Запросы',
         callback_data: `clan_requests_${userClan.id}`
       }]);
 
@@ -4473,25 +4473,25 @@ async function showMyClan(chatId: number, user: BotUser) {
       if (isOwner) {
         if (deputyUser) {
           buttons.push([{
-            text: '🛡️ Снять заместителя',
+            text: 'Снять заместителя',
             callback_data: `remove_deputy_${userClan.id}`
           }]);
         } else {
           buttons.push([{
-            text: '🛡️ Назначить заместителя',
+            text: 'Назначить заместителя',
             callback_data: `set_deputy_${userClan.id}`
           }]);
         }
 
         buttons.push([{
-          text: '🗑️ Удалить клан',
+          text: 'Удалить клан',
           callback_data: 'delete_clan'
         }]);
       }
     }
 
     buttons.push([{
-      text: '↩️ Назад к кланам',
+      text: 'Назад к кланам',
       callback_data: 'back_to_clan'
     }]);
 
@@ -4965,7 +4965,7 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
     }
 
     // Отправляем уведомление владельцу и заместителю
-    const requestText = `📨 Запрос на вступление в клан!\n\n` +
+    const requestText = `Запрос на вступление в клан!\n\n` +
       `Клан: ${targetClan.name}\n` +
       `От пользователя: ${user.nickname}\n` +
       `ID: ${user.telegramId}\n` +
@@ -4975,8 +4975,8 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
     const keyboard = {
       inline_keyboard: [
         [
-          { text: '✅ Принять', callback_data: `accept_join_req_${joinRequest.id}` },
-          { text: '❌ Отклонить', callback_data: `reject_join_req_${joinRequest.id}` }
+          { text: 'Принять', callback_data: `accept_join_req_${joinRequest.id}` },
+          { text: 'Отклонить', callback_data: `reject_join_req_${joinRequest.id}` }
         ]
       ]
     };
@@ -5009,9 +5009,18 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
 // Принять запрос на вступление в клан
 async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: string) {
   try {
-    const joinRequest = await storage.getUserClanJoinRequest('', '');
-    const allRequests = await storage.getClanJoinRequests('');
-    const request = allRequests.find(r => r.id === requestId);
+    // Получаем все запросы и находим нужный
+    const allClans = await storage.getAllClans();
+    let request = null;
+    
+    for (const clan of allClans) {
+      const clanRequests = await storage.getClanJoinRequests(clan.id);
+      const foundRequest = clanRequests.find(r => r.id === requestId);
+      if (foundRequest) {
+        request = foundRequest;
+        break;
+      }
+    }
     
     if (!request || request.status !== 'pending') {
       await bot.sendMessage(chatId, 'Запрос не найден или уже обработан.');
@@ -5071,13 +5080,13 @@ async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: 
 
     // Уведомляем администратора
     await bot.sendMessage(chatId, 
-      `✅ Пользователь ${requestUser.nickname} принят в клан "${clan.name}"!\n\n` +
+      `Пользователь ${requestUser.nickname} принят в клан "${clan.name}"!\n\n` +
       `Участников в клане: ${membersCount + 1}/${clan.maxMembers}`
     );
 
     // Уведомляем нового участника
     await bot.sendMessage(requestUser.telegramId, 
-      `🎉 Поздравляем!\n\n` +
+      `Поздравляем!\n\n` +
       `Вы приняты в клан "${clan.name}"!\n` +
       `Принял: ${admin.nickname}\n\n` +
       `Добро пожаловать в команду!`
@@ -5093,8 +5102,18 @@ async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: 
 // Отклонить запрос на вступление в клан
 async function rejectClanJoinRequest(chatId: number, admin: BotUser, requestId: string) {
   try {
-    const allRequests = await storage.getClanJoinRequests('');
-    const request = allRequests.find(r => r.id === requestId);
+    // Получаем все запросы и находим нужный
+    const allClans = await storage.getAllClans();
+    let request = null;
+    
+    for (const clan of allClans) {
+      const clanRequests = await storage.getClanJoinRequests(clan.id);
+      const foundRequest = clanRequests.find(r => r.id === requestId);
+      if (foundRequest) {
+        request = foundRequest;
+        break;
+      }
+    }
     
     if (!request || request.status !== 'pending') {
       await bot.sendMessage(chatId, 'Запрос не найден или уже обработан.');
@@ -5129,12 +5148,12 @@ async function rejectClanJoinRequest(chatId: number, admin: BotUser, requestId: 
 
     // Уведомляем администратора
     await bot.sendMessage(chatId, 
-      `❌ Запрос от пользователя ${requestUser.nickname} отклонен.`
+      `Запрос от пользователя ${requestUser.nickname} отклонен.`
     );
 
     // Уведомляем пользователя
     await bot.sendMessage(requestUser.telegramId, 
-      `😔 Ваш запрос на вступление в клан "${clan.name}" отклонен.\n\n` +
+      `Ваш запрос на вступление в клан "${clan.name}" отклонен.\n\n` +
       `Попробуйте найти другой клан или создать свой!`
     );
 
