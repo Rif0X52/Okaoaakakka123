@@ -104,6 +104,7 @@ export interface IStorage {
   removeClanMember(userId: string): Promise<boolean>;
   createClanBonus(bonusData: any): Promise<any>;
   addToTreasury(clanId: string, amount: number): Promise<any | null>;
+  getAllClans(): Promise<any[]>;
 }
 
 export class FileStorage implements IStorage {
@@ -1024,6 +1025,11 @@ export class FileStorage implements IStorage {
       return this.updateClan(clanId, { treasury: newTreasury.toString() });
     }
     return null;
+  }
+
+  async getAllClans(): Promise<any[]> {
+    return this.clans;
+  }
   }
 }
 
