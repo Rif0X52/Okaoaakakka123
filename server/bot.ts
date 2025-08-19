@@ -2629,17 +2629,18 @@ async function showEarnReactions(chatId: number, user: BotUser) {
     for (const task of availableTasks.slice(0, 10)) {
       const remainingReactions = parseInt(task.reactionsNeeded || '0') - parseInt(task.reactionsGot || '0');
 
-      earnText += `Награда: ${task.pricePerReaction} хамяфков\n`;
-      earnText += `Осталось мест: ${remainingReactions}\n`;
-
-      // Show message link if available
+      // Show task type and description
       if (task.messageLink) {
-        earnText += `Тип: Реакция на пост\n`;
-        earnText += `Ссылка: ${task.messageLink}\n`;
+        earnText += `📝 Реакция на пост\n`;
+        earnText += `🔗 Ссылка: ${task.messageLink}\n`;
       } else if (task.photoFileId) {
-        earnText += `Тип: Реакция на фото\n`;
+        earnText += `📷 Реакция на фото\n`;
+      } else {
+        earnText += `⭐ Любая реакция\n`;
       }
-
+      
+      earnText += `💰 Награда: ${task.pricePerReaction} хамяфков\n`;
+      earnText += `📊 Осталось мест: ${remainingReactions}\n`;
       earnText += `\n`;
 
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);
