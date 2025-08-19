@@ -675,9 +675,6 @@ export function setupBot() {
         case 'clan_stats_treasury':
           await showClanStatsByTreasury(chatId, user);
           break;
-        case 'clan_stats_members':
-          await showClanStatsByMembers(chatId, user);
-          break;
         default:
           // Handle account switching
           if (data.startsWith('switch_to_')) {
@@ -942,8 +939,9 @@ async function showMainMenu(chatId: number, nickname: string) {
 
   const keyboard = {
     keyboard: [
+      [{ text: 'Клан' }],
       [{ text: 'Зарабатывать' }, { text: 'Рекламировать' }],
-      [{ text: 'Профиль' }, { text: 'Клан' }]
+      [{ text: 'Профиль' }]
     ],
     resize_keyboard: true,
     one_time_keyboard: false
@@ -4249,7 +4247,6 @@ async function showClanMenu(chatId: number, user: BotUser) {
       const keyboard = {
         inline_keyboard: [
           [{ text: 'Мой клан', callback_data: 'my_clan' }],
-          [{ text: 'Поиск кланов', callback_data: 'search_clans' }],
           [{ text: 'Статистика кланов', callback_data: 'clan_stats' }],
           [{ text: 'Назад в главное меню', callback_data: 'back_to_main' }]
         ]
@@ -4695,7 +4692,6 @@ async function showClanStatsMenu(chatId: number, user: BotUser) {
   const keyboard = {
     inline_keyboard: [
       [{ text: 'По казне (хамяфкам)', callback_data: 'clan_stats_treasury' }],
-      [{ text: 'По количеству участников', callback_data: 'clan_stats_members' }],
       [{ text: 'Назад к кланам', callback_data: 'back_to_clan' }]
     ]
   };
@@ -4718,7 +4714,7 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
       parseInt(b.treasury || '0') - parseInt(a.treasury || '0')
     );
 
-    let statsText = `📊 Топ кланов по казне\n\n`;
+    let statsText = `Топ кланов по казне\n\n`;
 
     for (let i = 0; i < Math.min(10, sortedClans.length); i++) {
       const clan = sortedClans[i];
@@ -4726,12 +4722,11 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
       const membersCount = await storage.getClanMembersCount(clan.id);
       
       const position = i + 1;
-      const trophy = position === 1 ? '🥇' : position === 2 ? '🥈' : position === 3 ? '🥉' : `${position}.`;
       
-      statsText += `${trophy} ${clan.name}\n`;
-      statsText += `   💰 Казна: ${clan.treasury} хамяфков\n`;
-      statsText += `   👑 Владелец: ${owner?.nickname || 'Неизвестен'}\n`;
-      statsText += `   👥 Участников: ${membersCount}\n\n`;
+      statsText += `${position}. ${clan.name}\n`;
+      statsText += `   Казна: ${clan.treasury} хамяфков\n`;
+      statsText += `   Владелец: ${owner?.nickname || 'Неизвестен'}\n`;
+      statsText += `   Участников: ${membersCount}\n\n`;
     }
 
     const keyboard = {
