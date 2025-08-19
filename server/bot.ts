@@ -1502,7 +1502,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError('Новая регистрация', adminMessage, user.telegramId);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin notification: ${error}`);
@@ -1519,7 +1519,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin new user notification: ${error}`);
@@ -1537,7 +1537,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for account deletion: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin account deletion notification: ${error}`);
@@ -1555,7 +1555,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for nickname change: ${user.nickname} -> ${newNickname}`);
   } catch (error) {
     log(`Error sending admin nickname change notification: ${error}`);
@@ -1574,7 +1574,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for contact change: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin contact change notification: ${error}`);
@@ -1590,10 +1590,21 @@ Telegram ID: ${telegramId}
 Ошибка: ${errorMessage}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await bot.sendMessage(ADMIN_ID, adminMessage);
     log(`Admin error notification sent: ${operation}`);
   } catch (error) {
     log(`Error sending admin error notification: ${error}`);
+  }
+}
+
+// Функция для отправки обычных уведомлений администратору о событиях
+async function notifyAllAdmins(message: string, keyboard?: any) {
+  try {
+    const options = keyboard ? { reply_markup: keyboard } : {};
+    await bot.sendMessage(ADMIN_ID, message, options);
+    log(`Admin notification sent: ${message.substring(0, 50)}...`);
+  } catch (error) {
+    log(`Error sending admin notification: ${error}`);
   }
 }
 
@@ -1606,7 +1617,7 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 Бонус: 15000 хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin referral bonus notification sent: ${referrer.nickname} -> ${newUser.nickname}`);
   } catch (error) {
     log(`Error sending admin referral bonus notification: ${error}`);
@@ -2854,7 +2865,7 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
 Цель подписчиков: ${adInfo.subscribers}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new ad: ${title} by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin ad notification: ${error}`);
@@ -2873,7 +2884,7 @@ async function notifyAdminPostViewAdCreated(user: BotUser, adInfo: any) {
 Общая сумма: ${adInfo.totalAmount} хамяфек
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new post view ad by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin post view ad notification: ${error}`);
@@ -2899,7 +2910,7 @@ async function notifyAdminReactionTaskForReview(user: BotUser, task: any, reacti
       ]
     };
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for reaction task review by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin reaction task review notification: ${error}`);
@@ -2918,7 +2929,7 @@ async function notifyAdminReactionProofForReview(user: BotUser, taskId: string, 
 
 Отправьте /admin_menu для проверки доказательств`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for reaction proof review by ${user.nickname} for task ${taskId}`);
   } catch (error) {
     log(`Error sending admin reaction proof review notification: ${error}`);
@@ -2936,7 +2947,7 @@ async function notifyAdminReactionProofReview(adminUser: BotUser, task: any, pro
 Награждено: ${awardedHamsters} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for reaction proof review result: ${action} for user ${proof.userId} on task ${task.id}`);
   } catch (error) {
     log(`Error sending admin reaction proof review result notification: ${error}`);
@@ -3083,7 +3094,7 @@ async function notifyAdminPenalty(userNickname: string, taskTitle: string, penal
 Новый баланс: ${newBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for penalty: ${userNickname}`);
   } catch (error) {
     log(`Error sending admin penalty notification: ${error}`);
@@ -3249,7 +3260,7 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
 Баланс получателя: ${receiverBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
   } catch (error) {
     log(`Error sending admin transfer notification: ${error}`);
@@ -3470,7 +3481,7 @@ async function notifyAdminRoulette(chatId: number, winningColor: string, winners
 
     adminMessage += `\nДата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for roulette in chat ${chatId}`);
   } catch (error) {
     log(`Error sending admin roulette notification: ${error}`);
@@ -3658,7 +3669,7 @@ async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount
 💰 Возвращено: ${refundAmount} хамяфков
 📅 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for task deletion: ${task.title} by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin task deletion notification: ${error}`);
@@ -4017,7 +4028,7 @@ async function notifyAdminAboutAppeal(user: BotUser, proofId: string) {
 
 Используйте /admin_menu для просмотра всех апелляций.`;
 
-    await notifyAdminError("Уведомление", adminMessage, "");
+    await notifyAllAdmins(adminMessage);
     log(`Admin notified about appeal: ${proofId} from user ${user.nickname}`);
   } catch (error) {
     log(`Error notifying admin about appeal: ${error}`);
