@@ -2,6 +2,7 @@ import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTa
 import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
+import { notifyAdminTaskCreated } from "./notifications";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -409,6 +410,23 @@ export class FileStorage implements IStorage {
     };
     this.adTasks.push(adTask);
     await this.saveAdTasks(this.adTasks);
+    
+    // Notify admin about new task creation
+    try {
+      const creator = await this.getBotUser(insertAdTask.creatorId);
+      if (creator) {
+        await notifyAdminTaskCreated(
+          creator.nickname, 
+          insertAdTask.creatorId, 
+          insertAdTask.type, 
+          insertAdTask.title, 
+          insertAdTask.totalAmount
+        );
+      }
+    } catch (error) {
+      console.error('Error notifying admin about task creation:', error);
+    }
+    
     return adTask;
   }
 
@@ -729,6 +747,23 @@ export class FileStorage implements IStorage {
 
     this.adTasks.push(adTask);
     await this.saveAdTasks(this.adTasks);
+    
+    // Notify admin about new reaction task creation
+    try {
+      const creator = await this.getBotUser(task.creatorId);
+      if (creator) {
+        await notifyAdminTaskCreated(
+          creator.nickname, 
+          task.creatorId, 
+          'reaction', 
+          adTask.title, 
+          adTask.totalAmount
+        );
+      }
+    } catch (error) {
+      console.error('Error notifying admin about reaction task creation:', error);
+    }
+    
     return reactionTask;
   }
 

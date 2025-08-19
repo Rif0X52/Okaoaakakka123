@@ -5,6 +5,7 @@ import type { BotUser, AdTask } from '@shared/schema';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
+import { notifyAdminError as notifyError, notifyAdminTaskCreated, notifyAdminUserRegistered } from './notifications';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
@@ -12,6 +13,8 @@ const ADMIN_ID = '5286005736'; // Admin Telegram ID
 // Bonus system constants
 const BONUS_AMOUNT = 2500;
 const BONUS_COOLDOWN = 12 * 60 * 60 * 1000; // 12 hours in milliseconds
+
+// Admin notification functions are now in notifications.ts
 
 // Check bonus availability for user using database storage
 async function getBonusStatus(telegramId: string) {
@@ -283,7 +286,7 @@ export function setupBot() {
       }
     } catch (error: any) {
       log(`Error handling /start command: ${error}`);
-      await notifyAdminError('Ошибка в команде /start', error.toString(), telegramId);
+      await notifyError('Ошибка в команде /start', error.toString(), telegramId);
       await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
     }
   });
@@ -477,7 +480,7 @@ export function setupBot() {
       }
     } catch (error: any) {
       log(`Error handling message: ${error}`);
-      await notifyAdminError('Ошибка при обработке сообщения', error.toString(), telegramId);
+      await notifyError('Ошибка при обработке сообщения', error.toString(), telegramId);
       // Only send error messages in private chats
       if (msg.chat.type === 'private') {
         await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
@@ -938,7 +941,7 @@ async function handlePasswordInput(chatId: number, user: BotUser, password: stri
   });
 
   // Notify admin about new registration
-  await notifyAdminNewUser(user);
+  await notifyAdminUserRegistered(user.nickname, user.telegramId, user.referredBy);
 
   await bot.sendMessage(chatId, `🎉 Регистрация завершена!
 
@@ -963,7 +966,7 @@ async function handlePasswordConfirmation(chatId: number, user: BotUser, confirm
     });
 
     // Notify admin about new registration
-    await notifyAdminNewUser(user);
+    await notifyAdminUserRegistered(user.nickname, user.telegramId, user.referredBy);
 
     await bot.sendMessage(chatId, `🎉 Регистрация завершена!
 

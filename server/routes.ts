@@ -219,6 +219,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Ad tasks API endpoints
+  app.get("/api/ad-tasks", async (req, res) => {
+    try {
+      const tasks = await storage.getAdTasks();
+      res.json(tasks);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch ad tasks" });
+    }
+  });
+
+  app.get("/api/ad-tasks/active", async (req, res) => {
+    try {
+      const tasks = await storage.getActiveAdTasks();
+      res.json(tasks);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch active ad tasks" });
+    }
+  });
+
+  app.get("/api/ad-tasks/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const task = await storage.getAdTask(id);
+      
+      if (!task) {
+        return res.status(404).json({ message: "Ad task not found" });
+      }
+      
+      res.json(task);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch ad task" });
+    }
+  });
+
   // Health check endpoint
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", timestamp: new Date().toISOString() });
