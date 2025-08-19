@@ -4083,8 +4083,9 @@ async function handleAntiSpamModeration(msg: any) {
       
       // Send warning message (will auto-delete after 10 seconds)
       try {
+        const username = msg.from.username ? `@${msg.from.username}` : msg.from.first_name;
         const warningMsg = await bot.sendMessage(chatId, 
-          `⚠️ Сообщение от ${msg.from.first_name} удалено (содержит рекламу/ссылки).`
+          `${username} в этом чате нельзя скидывать ссылки`
         );
 
         // Delete warning message after 10 seconds
