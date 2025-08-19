@@ -151,6 +151,7 @@ export const clans = pgTable("clans", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull().unique(), // Название клана
   ownerId: text("owner_id").notNull(), // ID владельца клана
+  deputyId: text("deputy_id"), // ID заместителя клана
   treasury: text("treasury").default("0"), // Казна клана в хамяфках
   maxMembers: text("max_members").default("10"), // Максимальное количество участников
   createdAt: text("created_at").notNull().default(sql`now()`), // Дата создания
@@ -171,6 +172,16 @@ export const clanBonuses = pgTable("clan_bonuses", {
   claimedAt: text("claimed_at").notNull().default(sql`now()`), // Дата получения
 });
 
+export const clanJoinRequests = pgTable("clan_join_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clanId: text("clan_id").notNull(), // ID клана
+  userId: text("user_id").notNull(), // ID пользователя, подавшего запрос
+  status: text("status").default("pending"), // pending, accepted, rejected
+  requestedAt: text("requested_at").notNull().default(sql`now()`), // Дата подачи запроса
+  processedAt: text("processed_at"), // Дата обработки запроса
+  processedBy: text("processed_by"), // ID пользователя, обработавшего запрос
+});
+
 export const insertReactionSubmissionSchema = createInsertSchema(reactionSubmissions).omit({
   id: true,
 });
@@ -184,6 +195,10 @@ export const insertClanMembershipSchema = createInsertSchema(clanMemberships).om
 });
 
 export const insertClanBonusSchema = createInsertSchema(clanBonuses).omit({
+  id: true,
+});
+
+export const insertClanJoinRequestSchema = createInsertSchema(clanJoinRequests).omit({
   id: true,
 });
 
@@ -211,3 +226,5 @@ export type ClanMembership = typeof clanMemberships.$inferSelect;
 export type InsertClanMembership = z.infer<typeof insertClanMembershipSchema>;
 export type ClanBonus = typeof clanBonuses.$inferSelect;
 export type InsertClanBonus = z.infer<typeof insertClanBonusSchema>;
+export type ClanJoinRequest = typeof clanJoinRequests.$inferSelect;
+export type InsertClanJoinRequest = z.infer<typeof insertClanJoinRequestSchema>;

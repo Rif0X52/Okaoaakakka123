@@ -759,17 +759,32 @@ export function setupBot() {
             await requestJoinClan(chatId, user, clanId);
           }
           // Handle clan join request responses
-          else if (data.startsWith('accept_clan_request_')) {
-            const params = data.replace('accept_clan_request_', '').split('_');
-            const requestUserId = params[0];
-            const clanId = params[1];
-            await acceptClanRequest(chatId, user, requestUserId, clanId);
+          else if (data.startsWith('accept_join_req_')) {
+            const requestId = data.replace('accept_join_req_', '');
+            await acceptClanJoinRequest(chatId, user, requestId);
           }
-          else if (data.startsWith('reject_clan_request_')) {
-            const params = data.replace('reject_clan_request_', '').split('_');
-            const requestUserId = params[0];
+          else if (data.startsWith('reject_join_req_')) {
+            const requestId = data.replace('reject_join_req_', '');
+            await rejectClanJoinRequest(chatId, user, requestId);
+          }
+          // Handle clan management
+          else if (data.startsWith('clan_requests_')) {
+            const clanId = data.replace('clan_requests_', '');
+            await showClanRequests(chatId, user, clanId);
+          }
+          else if (data.startsWith('set_deputy_')) {
+            const clanId = data.replace('set_deputy_', '');
+            await startSetDeputy(chatId, user, clanId);
+          }
+          else if (data.startsWith('remove_deputy_')) {
+            const clanId = data.replace('remove_deputy_', '');
+            await removeClanDeputy(chatId, user, clanId);
+          }
+          else if (data.startsWith('confirm_deputy_')) {
+            const params = data.replace('confirm_deputy_', '').split('_');
+            const deputyId = params[0];
             const clanId = params[1];
-            await rejectClanRequest(chatId, user, requestUserId, clanId);
+            await confirmSetDeputy(chatId, user, deputyId, clanId);
           }
 
 
@@ -4415,40 +4430,68 @@ async function showMyClan(chatId: number, user: BotUser) {
 
     const membersCount = await storage.getClanMembersCount(userClan.id);
     const isOwner = userClan.ownerId === user.id;
+    const isDeputy = userClan.deputyId === user.id;
+    const isAdmin = isOwner || isDeputy;
+    
+    const ownerUser = await storage.getBotUser(userClan.ownerId);
+    const deputyUser = userClan.deputyId ? await storage.getBotUser(userClan.deputyId) : null;
 
     // Проверяем доступность кланового бонуса
     const clanBonusStatus = await getClanBonusStatus(user.telegramId);
 
     let clanText = `Клан "${userClan.name}"\n\n`;
-    clanText += `Владелец: ${user.nickname}\n`;
-    clanText += `Участников: ${membersCount}\n`;
-    clanText += `Максимум: ${userClan.maxMembers}\n`;
-    clanText += `Казна: ${userClan.treasury} хамяфков`;
+    clanText += `👑 Владелец: ${ownerUser?.nickname || 'Неизвестен'}\n`;
+    if (deputyUser) {
+      clanText += `🛡️ Заместитель: ${deputyUser.nickname}\n`;
+    }
+    clanText += `👥 Участников: ${membersCount}/${userClan.maxMembers}\n`;
+    clanText += `💰 Казна: ${userClan.treasury} хамяфков`;
 
     const buttons = [];
 
     // Кнопка кланового бонуса
     buttons.push([{
-      text: clanBonusStatus.available ? 'Клановый бонус (1000)' : `Клановый бонус (${clanBonusStatus.timeLeft})`,
+      text: clanBonusStatus.available ? '🎁 Клановый бонус (1000)' : `🎁 Клановый бонус (${clanBonusStatus.timeLeft})`,
       callback_data: 'claim_clan_bonus'
     }]);
 
     // Кнопка пополнения казны
     buttons.push([{
-      text: 'Пополнить казну',
+      text: '💰 Пополнить казну',
       callback_data: 'add_to_treasury'
     }]);
 
-    // Если владелец - кнопка удаления клана
-    if (isOwner) {
+    // Админские кнопки (владелец и заместитель)
+    if (isAdmin) {
+      const pendingRequests = await storage.getClanJoinRequests(userClan.id);
       buttons.push([{
-        text: 'Удалить клан',
-        callback_data: 'delete_clan'
+        text: pendingRequests.length > 0 ? `📨 Запросы (${pendingRequests.length})` : '📨 Запросы',
+        callback_data: `clan_requests_${userClan.id}`
       }]);
+
+      // Управление заместителем (только владелец)
+      if (isOwner) {
+        if (deputyUser) {
+          buttons.push([{
+            text: '🛡️ Снять заместителя',
+            callback_data: `remove_deputy_${userClan.id}`
+          }]);
+        } else {
+          buttons.push([{
+            text: '🛡️ Назначить заместителя',
+            callback_data: `set_deputy_${userClan.id}`
+          }]);
+        }
+
+        buttons.push([{
+          text: '🗑️ Удалить клан',
+          callback_data: 'delete_clan'
+        }]);
+      }
     }
 
     buttons.push([{
-      text: 'Назад к кланам',
+      text: '↩️ Назад к кланам',
       callback_data: 'back_to_clan'
     }]);
 
@@ -4902,13 +4945,26 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
       return;
     }
 
+    // Проверяем, не отправлял ли пользователь уже запрос
+    const existingRequest = await storage.getUserClanJoinRequest(user.id, clanId);
+    if (existingRequest) {
+      await bot.sendMessage(chatId, 'Вы уже отправили запрос в этот клан. Ожидайте ответа.');
+      return;
+    }
+
+    // Создаем запрос на вступление
+    const joinRequest = await storage.createClanJoinRequest({
+      clanId: clanId,
+      userId: user.id
+    });
+
     const clanOwner = await storage.getBotUser(targetClan.ownerId);
     if (!clanOwner) {
       await bot.sendMessage(chatId, 'Владелец клана не найден.');
       return;
     }
 
-    // Отправляем запрос владельцу клана
+    // Отправляем уведомление владельцу и заместителю
     const requestText = `📨 Запрос на вступление в клан!\n\n` +
       `Клан: ${targetClan.name}\n` +
       `От пользователя: ${user.nickname}\n` +
@@ -4919,22 +4975,31 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
     const keyboard = {
       inline_keyboard: [
         [
-          { text: '✅ Принять', callback_data: `accept_clan_request_${user.id}_${clanId}` },
-          { text: '❌ Отклонить', callback_data: `reject_clan_request_${user.id}_${clanId}` }
+          { text: '✅ Принять', callback_data: `accept_join_req_${joinRequest.id}` },
+          { text: '❌ Отклонить', callback_data: `reject_join_req_${joinRequest.id}` }
         ]
       ]
     };
 
+    // Уведомляем владельца
     await bot.sendMessage(clanOwner.telegramId, requestText, { reply_markup: keyboard });
+
+    // Уведомляем заместителя, если есть
+    if (targetClan.deputyId) {
+      const deputy = await storage.getBotUser(targetClan.deputyId);
+      if (deputy) {
+        await bot.sendMessage(deputy.telegramId, requestText, { reply_markup: keyboard });
+      }
+    }
 
     // Уведомляем отправителя запроса
     await bot.sendMessage(chatId, 
       `Запрос отправлен!\n\n` +
-      `Ваш запрос на вступление в клан "${targetClan.name}" отправлен владельцу клана.\n\n` +
-      `Ожидайте ответа от ${clanOwner.nickname}.`
+      `Ваш запрос на вступление в клан "${targetClan.name}" отправлен администрации клана.\n\n` +
+      `Ожидайте ответа.`
     );
 
-    log(`Clan join request sent: ${user.nickname} -> ${targetClan.name} (owner: ${clanOwner.nickname})`);
+    log(`Clan join request created: ${user.nickname} -> ${targetClan.name} (request ID: ${joinRequest.id})`);
   } catch (error) {
     log(`Error requesting clan join: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при отправке запроса.');
@@ -4942,29 +5007,50 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
 }
 
 // Принять запрос на вступление в клан
-async function acceptClanRequest(chatId: number, clanOwner: BotUser, requestUserId: string, clanId: string) {
+async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: string) {
   try {
-    const clan = await storage.getClan(clanId);
-    if (!clan || clan.ownerId !== clanOwner.id) {
+    const joinRequest = await storage.getUserClanJoinRequest('', '');
+    const allRequests = await storage.getClanJoinRequests('');
+    const request = allRequests.find(r => r.id === requestId);
+    
+    if (!request || request.status !== 'pending') {
+      await bot.sendMessage(chatId, 'Запрос не найден или уже обработан.');
+      return;
+    }
+
+    const clan = await storage.getClan(request.clanId);
+    if (!clan) {
+      await bot.sendMessage(chatId, 'Клан не найден.');
+      return;
+    }
+
+    // Проверяем права администратора
+    const isAdmin = await storage.isUserClanAdmin(admin.id, request.clanId);
+    if (!isAdmin) {
       await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
       return;
     }
 
-    const requestUser = await storage.getBotUser(requestUserId);
+    const requestUser = await storage.getBotUser(request.userId);
     if (!requestUser) {
       await bot.sendMessage(chatId, 'Пользователь не найден.');
       return;
     }
 
     // Проверяем, что пользователь еще не в клане
-    const userClan = await storage.getUserClan(requestUserId);
+    const userClan = await storage.getUserClan(request.userId);
     if (userClan) {
       await bot.sendMessage(chatId, 'Пользователь уже состоит в другом клане.');
+      await storage.updateClanJoinRequest(requestId, { 
+        status: 'rejected', 
+        processedAt: new Date().toISOString(),
+        processedBy: admin.id 
+      });
       return;
     }
 
     // Проверяем количество участников
-    const membersCount = await storage.getClanMembersCount(clanId);
+    const membersCount = await storage.getClanMembersCount(request.clanId);
     if (membersCount >= parseInt(clan.maxMembers)) {
       await bot.sendMessage(chatId, 'В клане нет свободных мест.');
       return;
@@ -4972,11 +5058,18 @@ async function acceptClanRequest(chatId: number, clanOwner: BotUser, requestUser
 
     // Добавляем пользователя в клан
     await storage.createClanMembership({
-      clanId: clanId,
-      userId: requestUserId
+      clanId: request.clanId,
+      userId: request.userId
     });
 
-    // Уведомляем владельца клана
+    // Обновляем статус запроса
+    await storage.updateClanJoinRequest(requestId, { 
+      status: 'accepted', 
+      processedAt: new Date().toISOString(),
+      processedBy: admin.id 
+    });
+
+    // Уведомляем администратора
     await bot.sendMessage(chatId, 
       `✅ Пользователь ${requestUser.nickname} принят в клан "${clan.name}"!\n\n` +
       `Участников в клане: ${membersCount + 1}/${clan.maxMembers}`
@@ -4986,33 +5079,55 @@ async function acceptClanRequest(chatId: number, clanOwner: BotUser, requestUser
     await bot.sendMessage(requestUser.telegramId, 
       `🎉 Поздравляем!\n\n` +
       `Вы приняты в клан "${clan.name}"!\n` +
-      `Владелец: ${clanOwner.nickname}\n\n` +
+      `Принял: ${admin.nickname}\n\n` +
       `Добро пожаловать в команду!`
     );
 
-    log(`User ${requestUser.nickname} accepted to clan ${clan.name} by ${clanOwner.nickname}`);
+    log(`User ${requestUser.nickname} accepted to clan ${clan.name} by ${admin.nickname}`);
   } catch (error) {
-    log(`Error accepting clan request: ${error}`);
+    log(`Error accepting clan join request: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при принятии запроса.');
   }
 }
 
 // Отклонить запрос на вступление в клан
-async function rejectClanRequest(chatId: number, clanOwner: BotUser, requestUserId: string, clanId: string) {
+async function rejectClanJoinRequest(chatId: number, admin: BotUser, requestId: string) {
   try {
-    const clan = await storage.getClan(clanId);
-    if (!clan || clan.ownerId !== clanOwner.id) {
+    const allRequests = await storage.getClanJoinRequests('');
+    const request = allRequests.find(r => r.id === requestId);
+    
+    if (!request || request.status !== 'pending') {
+      await bot.sendMessage(chatId, 'Запрос не найден или уже обработан.');
+      return;
+    }
+
+    const clan = await storage.getClan(request.clanId);
+    if (!clan) {
+      await bot.sendMessage(chatId, 'Клан не найден.');
+      return;
+    }
+
+    // Проверяем права администратора
+    const isAdmin = await storage.isUserClanAdmin(admin.id, request.clanId);
+    if (!isAdmin) {
       await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
       return;
     }
 
-    const requestUser = await storage.getBotUser(requestUserId);
+    const requestUser = await storage.getBotUser(request.userId);
     if (!requestUser) {
       await bot.sendMessage(chatId, 'Пользователь не найден.');
       return;
     }
 
-    // Уведомляем владельца клана
+    // Обновляем статус запроса
+    await storage.updateClanJoinRequest(requestId, { 
+      status: 'rejected', 
+      processedAt: new Date().toISOString(),
+      processedBy: admin.id 
+    });
+
+    // Уведомляем администратора
     await bot.sendMessage(chatId, 
       `❌ Запрос от пользователя ${requestUser.nickname} отклонен.`
     );
@@ -5023,10 +5138,179 @@ async function rejectClanRequest(chatId: number, clanOwner: BotUser, requestUser
       `Попробуйте найти другой клан или создать свой!`
     );
 
-    log(`User ${requestUser.nickname} rejected from clan ${clan.name} by ${clanOwner.nickname}`);
+    log(`User ${requestUser.nickname} rejected from clan ${clan.name} by ${admin.nickname}`);
   } catch (error) {
-    log(`Error rejecting clan request: ${error}`);
+    log(`Error rejecting clan join request: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при отклонении запроса.');
+  }
+}
+
+// Показать запросы на вступление в клан
+async function showClanRequests(chatId: number, admin: BotUser, clanId: string) {
+  try {
+    const isAdmin = await storage.isUserClanAdmin(admin.id, clanId);
+    if (!isAdmin) {
+      await bot.sendMessage(chatId, 'У вас нет прав для просмотра запросов этого клана.');
+      return;
+    }
+
+    const clan = await storage.getClan(clanId);
+    const requests = await storage.getClanJoinRequests(clanId);
+
+    if (requests.length === 0) {
+      await bot.sendMessage(chatId, 
+        `📨 Запросы в клан "${clan?.name}"\n\n` +
+        `Нет активных запросов на вступление.`
+      );
+      return;
+    }
+
+    let requestText = `📨 Запросы в клан "${clan?.name}"\n\n`;
+    const buttons = [];
+
+    for (const request of requests.slice(0, 10)) {
+      const requestUser = await storage.getBotUser(request.userId);
+      if (requestUser) {
+        requestText += `👤 ${requestUser.nickname}\n`;
+        requestText += `💰 Баланс: ${requestUser.hamsters} хамяфков\n`;
+        requestText += `📅 ${new Date(request.requestedAt).toLocaleDateString('ru-RU')}\n\n`;
+
+        buttons.push([
+          { text: `✅ Принять ${requestUser.nickname}`, callback_data: `accept_join_req_${request.id}` },
+          { text: `❌ Отклонить ${requestUser.nickname}`, callback_data: `reject_join_req_${request.id}` }
+        ]);
+      }
+    }
+
+    buttons.push([{ text: '↩️ Назад к клану', callback_data: 'my_clan' }]);
+
+    const keyboard = { inline_keyboard: buttons };
+    await bot.sendMessage(chatId, requestText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing clan requests: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке запросов.');
+  }
+}
+
+// Назначить заместителя
+async function startSetDeputy(chatId: number, owner: BotUser, clanId: string) {
+  try {
+    const clan = await storage.getClan(clanId);
+    if (!clan || clan.ownerId !== owner.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      return;
+    }
+
+    const members = await storage.getClanMembers(clanId);
+    if (members.length <= 1) {
+      await bot.sendMessage(chatId, 'В клане нет других участников для назначения заместителем.');
+      return;
+    }
+
+    let membersText = `🛡️ Назначение заместителя\n\nВыберите участника:\n\n`;
+    const buttons = [];
+
+    for (const member of members) {
+      if (member.userId !== owner.id) { // Исключаем владельца
+        const memberUser = await storage.getBotUser(member.userId);
+        if (memberUser) {
+          membersText += `👤 ${memberUser.nickname}\n`;
+          buttons.push([{
+            text: `🛡️ Назначить ${memberUser.nickname}`,
+            callback_data: `confirm_deputy_${member.userId}_${clanId}`
+          }]);
+        }
+      }
+    }
+
+    buttons.push([{ text: '↩️ Назад к клану', callback_data: 'my_clan' }]);
+
+    const keyboard = { inline_keyboard: buttons };
+    await bot.sendMessage(chatId, membersText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error starting set deputy: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка.');
+  }
+}
+
+// Снять заместителя
+async function removeClanDeputy(chatId: number, owner: BotUser, clanId: string) {
+  try {
+    const clan = await storage.getClan(clanId);
+    if (!clan || clan.ownerId !== owner.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      return;
+    }
+
+    if (!clan.deputyId) {
+      await bot.sendMessage(chatId, 'В клане нет заместителя.');
+      return;
+    }
+
+    const deputy = await storage.getBotUser(clan.deputyId);
+    await storage.setClanDeputy(clanId, null);
+
+    await bot.sendMessage(chatId, 
+      `🛡️ ${deputy?.nickname || 'Заместитель'} снят с должности заместителя клана "${clan.name}".`
+    );
+
+    if (deputy) {
+      await bot.sendMessage(deputy.telegramId, 
+        `📢 Вы сняты с должности заместителя клана "${clan.name}".`
+      );
+    }
+
+    // Обновляем информацию о клане
+    setTimeout(() => showMyClan(chatId, owner), 1000);
+  } catch (error) {
+    log(`Error removing clan deputy: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при снятии заместителя.');
+  }
+}
+
+// Подтвердить назначение заместителя
+async function confirmSetDeputy(chatId: number, owner: BotUser, deputyId: string, clanId: string) {
+  try {
+    const clan = await storage.getClan(clanId);
+    if (!clan || clan.ownerId !== owner.id) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      return;
+    }
+
+    const deputy = await storage.getBotUser(deputyId);
+    if (!deputy) {
+      await bot.sendMessage(chatId, 'Пользователь не найден.');
+      return;
+    }
+
+    // Проверяем, что пользователь в клане
+    const userClan = await storage.getUserClan(deputyId);
+    if (!userClan || userClan.id !== clanId) {
+      await bot.sendMessage(chatId, 'Пользователь не состоит в этом клане.');
+      return;
+    }
+
+    await storage.setClanDeputy(clanId, deputyId);
+
+    await bot.sendMessage(chatId, 
+      `🛡️ ${deputy.nickname} назначен заместителем клана "${clan.name}"!\n\n` +
+      `Заместитель получает все права администратора клана, кроме права удаления клана.`
+    );
+
+    // Уведомляем нового заместителя
+    await bot.sendMessage(deputy.telegramId, 
+      `🎉 Поздравляем!\n\n` +
+      `Вы назначены заместителем клана "${clan.name}"!\n` +
+      `Теперь у вас есть права администратора клана.`
+    );
+
+    // Обновляем информацию о клане
+    setTimeout(() => showMyClan(chatId, owner), 1000);
+
+    log(`${deputy.nickname} appointed as deputy of clan ${clan.name} by ${owner.nickname}`);
+  } catch (error) {
+    log(`Error confirming set deputy: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при назначении заместителя.');
   }
 }
 

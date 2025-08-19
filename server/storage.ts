@@ -134,6 +134,7 @@ export class FileStorage implements IStorage {
   clans: any[] = [];
   clanMemberships: any[] = [];
   clanBonuses: any[] = [];
+  clanJoinRequests: any[] = [];
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -171,6 +172,7 @@ export class FileStorage implements IStorage {
     this.clans = await this.readJsonFile<any[]>(join(this.dataDir, 'clans.json'), []);
     this.clanMemberships = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_memberships.json'), []);
     this.clanBonuses = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_bonuses.json'), []);
+    this.clanJoinRequests = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_join_requests.json'), []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -1029,6 +1031,47 @@ export class FileStorage implements IStorage {
 
   async getAllClans(): Promise<any[]> {
     return this.clans;
+  }
+
+  // Clan join request methods
+  async createClanJoinRequest(requestData: any): Promise<any> {
+    const request = {
+      id: randomUUID(),
+      clanId: requestData.clanId,
+      userId: requestData.userId,
+      status: 'pending',
+      requestedAt: new Date().toISOString()
+    };
+    this.clanJoinRequests.push(request);
+    await this.writeJsonFile(join(this.dataDir, 'clan_join_requests.json'), this.clanJoinRequests);
+    return request;
+  }
+
+  async getClanJoinRequests(clanId: string): Promise<any[]> {
+    return this.clanJoinRequests.filter(req => req.clanId === clanId && req.status === 'pending');
+  }
+
+  async getUserClanJoinRequest(userId: string, clanId: string): Promise<any | null> {
+    return this.clanJoinRequests.find(req => req.userId === userId && req.clanId === clanId && req.status === 'pending') || null;
+  }
+
+  async updateClanJoinRequest(requestId: string, updates: any): Promise<any | null> {
+    const requestIndex = this.clanJoinRequests.findIndex(req => req.id === requestId);
+    if (requestIndex !== -1) {
+      this.clanJoinRequests[requestIndex] = { ...this.clanJoinRequests[requestIndex], ...updates };
+      await this.writeJsonFile(join(this.dataDir, 'clan_join_requests.json'), this.clanJoinRequests);
+      return this.clanJoinRequests[requestIndex];
+    }
+    return null;
+  }
+
+  async isUserClanAdmin(userId: string, clanId: string): Promise<boolean> {
+    const clan = await this.getClan(clanId);
+    return clan && (clan.ownerId === userId || clan.deputyId === userId);
+  }
+
+  async setClanDeputy(clanId: string, deputyId: string | null): Promise<any | null> {
+    return this.updateClan(clanId, { deputyId });
   }
 }
 
