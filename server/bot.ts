@@ -5612,15 +5612,21 @@ async function confirmRemoveMember(chatId: number, admin: BotUser, memberId: str
     await storage.removeClanMember(memberId);
 
     await bot.sendMessage(chatId, 
-      `${memberUser.nickname} удален из клана "${clan.name}".\n\n` +
-      `Удалил: ${admin.nickname}`
+      `${memberUser.nickname} удален из клана "${clan.name}".
+
+Удалил: ${admin.nickname}`
     );
 
     // Уведомляем удаленного участника
-    await bot.sendMessage(memberUser.telegramId, 
-      `Вы исключены из клана "${clan.name}".\n\n` +
-      `Исключил: ${admin.nickname}`
-    );
+    try {
+      await bot.sendMessage(parseInt(memberUser.telegramId), 
+        `Вы исключены из клана "${clan.name}".
+
+Исключил: ${admin.nickname}`
+      );
+    } catch (error) {
+      log(`Could not notify removed member ${memberUser.nickname}: ${error}`);
+    }
 
     // Обновляем информацию о клане
     setTimeout(() => showMyClan(chatId, admin), 1000);
