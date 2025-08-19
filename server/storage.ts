@@ -83,12 +83,27 @@ export interface IStorage {
   getReactionProof(id: string): Promise<any | null>;
   updateReactionProof(id: string, updates: any): Promise<any | null>;
   hasReactionProofForUser(userId: string, taskId: string): Promise<boolean>;
-  
+
   // Auto-compensation methods
   createAutoCompensation(compensation: any): Promise<any>;
   getPendingAutoCompensations(): Promise<any[]>;
   updateAutoCompensation(id: string, updates: any): Promise<any | null>;
   getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any>;
+  getAppealedReactionProofs(): Promise<ReactionSubmission[]>;
+  
+  // Clan methods
+  createClan(clanData: any): Promise<any>;
+  getClan(clanId: string): Promise<any | null>;
+  getClanByName(name: string): Promise<any | null>;
+  updateClan(clanId: string, updates: any): Promise<any | null>;
+  deleteClan(clanId: string): Promise<boolean>;
+  getUserClan(userId: string): Promise<any | null>;
+  createClanMembership(membershipData: any): Promise<any>;
+  getClanMembers(clanId: string): Promise<any[]>;
+  getClanMembersCount(clanId: string): Promise<number>;
+  removeClanMember(userId: string): Promise<boolean>;
+  createClanBonus(bonusData: any): Promise<any>;
+  addToTreasury(clanId: string, amount: number): Promise<any | null>;
 }
 
 export class FileStorage implements IStorage {
@@ -114,6 +129,10 @@ export class FileStorage implements IStorage {
   private reactionSubmissions: ReactionSubmission[] = [];
   private autoCompensations: any[] = [];
 
+  // Initialize clan arrays
+  clans: any[] = [];
+  clanMemberships: any[] = [];
+  clanBonuses: any[] = [];
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -148,6 +167,9 @@ export class FileStorage implements IStorage {
     this.chats = await this.readJsonFile<Chat[]>(this.chatsFile, []);
     this.webMessages = await this.readJsonFile<any[]>(this.webMessagesFile, []);
     this.reactionSubmissions = await this.readJsonFile<ReactionSubmission[]>(this.reactionSubmissionsFile, []);
+    this.clans = await this.readJsonFile<any[]>(join(this.dataDir, 'clans.json'), []);
+    this.clanMemberships = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_memberships.json'), []);
+    this.clanBonuses = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_bonuses.json'), []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -746,7 +768,7 @@ export class FileStorage implements IStorage {
     const reactionTasks = this.adTasks.filter(task => {
       const remainingReactions = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
       const hasRemainingBudget = parseInt(task.remainingAmount || '0') > 0;
-      
+
       return task.type === 'reaction' && 
         task.isActive && 
         remainingReactions > 0 &&
@@ -895,6 +917,113 @@ export class FileStorage implements IStorage {
 
   async getAppealedReactionProofs(): Promise<ReactionSubmission[]> {
     return this.reactionSubmissions.filter(sub => sub.status === "appealed");
+  }
+
+  // Clan methods
+  async createClan(clanData: any): Promise<any> {
+    const clan = {
+      id: randomUUID(),
+      name: clanData.name,
+      ownerId: clanData.ownerId,
+      treasury: clanData.treasury || '0',
+      maxMembers: clanData.maxMembers || '10',
+      createdAt: new Date().toISOString()
+    };
+    this.clans.push(clan);
+    await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
+    return clan;
+  }
+
+  async getClan(clanId: string): Promise<any | null> {
+    return this.clans.find(clan => clan.id === clanId);
+  }
+
+  async getClanByName(name: string): Promise<any | null> {
+    return this.clans.find(clan => clan.name === name);
+  }
+
+  async updateClan(clanId: string, updates: any): Promise<any | null> {
+    const clanIndex = this.clans.findIndex(clan => clan.id === clanId);
+    if (clanIndex !== -1) {
+      this.clans[clanIndex] = { ...this.clans[clanIndex], ...updates };
+      await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
+      return this.clans[clanIndex];
+    }
+    return null;
+  }
+
+  async deleteClan(clanId: string): Promise<boolean> {
+    const clanIndex = this.clans.findIndex(clan => clan.id === clanId);
+    if (clanIndex !== -1) {
+      this.clans.splice(clanIndex, 1);
+      // Удаляем всех участников клана
+      this.clanMemberships = this.clanMemberships.filter(membership => membership.clanId !== clanId);
+      await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
+      await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
+      return true;
+    }
+    return false;
+  }
+
+  async getUserClan(userId: string): Promise<any | null> {
+    const membership = this.clanMemberships.find(m => m.userId === userId);
+    if (membership) {
+      return this.getClan(membership.clanId);
+    }
+    return null;
+  }
+
+  async createClanMembership(membershipData: any): Promise<any> {
+    const membership = {
+      id: randomUUID(),
+      clanId: membershipData.clanId,
+      userId: membershipData.userId,
+      joinedAt: new Date().toISOString()
+    };
+    this.clanMemberships.push(membership);
+    await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
+    return membership;
+  }
+
+  async getClanMembers(clanId: string): Promise<any[]> {
+    return this.clanMemberships.filter(m => m.clanId === clanId);
+  }
+
+  async getClanMembersCount(clanId: string): Promise<number> {
+    return this.clanMemberships.filter(m => m.clanId === clanId).length;
+  }
+
+  async removeClanMember(userId: string): Promise<boolean> {
+    const membershipIndex = this.clanMemberships.findIndex(m => m.userId === userId);
+    if (membershipIndex !== -1) {
+      this.clanMemberships.splice(membershipIndex, 1);
+      await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
+      return true;
+    }
+    return false;
+  }
+
+  async createClanBonus(bonusData: any): Promise<any> {
+    const bonus = {
+      id: randomUUID(),
+      clanId: bonusData.clanId,
+      userId: bonusData.userId,
+      amount: bonusData.amount || '1000',
+      claimedAt: new Date().toISOString()
+    };
+    this.clanBonuses.push(bonus);
+    await this.writeJsonFile(join(this.dataDir, 'clan_bonuses.json'), this.clanBonuses);
+    return bonus;
+  }
+
+  async addToTreasury(clanId: string, amount: number): Promise<any | null> {
+    const clan = await this.getClan(clanId);
+    if (clan) {
+      const currentTreasury = parseInt(clan.treasury || '0');
+      const newTreasury = currentTreasury + amount;
+      return this.updateClan(clanId, { treasury: newTreasury.toString() });
+    }
+    return null;
   }
 }
 

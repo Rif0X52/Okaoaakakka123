@@ -24,6 +24,7 @@ export const botUsers = pgTable("bot_users", {
   referredBy: text("referred_by"), // ID of user who referred this user
   referralCode: text("referral_code").unique(), // Unique referral code for this user
   lastBonusClaim: text("last_bonus_claim"), // Last time user claimed daily bonus (ISO string)
+  lastClanBonusClaim: text("last_clan_bonus_claim"), // Last time user claimed clan bonus (ISO string)
 });
 
 export const adTasks = pgTable("ad_tasks", {
@@ -146,7 +147,43 @@ export const insertWebMessageSchema = createInsertSchema(webMessages).omit({
   id: true,
 });
 
+export const clans = pgTable("clans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(), // Название клана
+  ownerId: text("owner_id").notNull(), // ID владельца клана
+  treasury: text("treasury").default("0"), // Казна клана в хамяфках
+  maxMembers: text("max_members").default("10"), // Максимальное количество участников
+  createdAt: text("created_at").notNull().default(sql`now()`), // Дата создания
+});
+
+export const clanMemberships = pgTable("clan_memberships", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clanId: text("clan_id").notNull(), // ID клана
+  userId: text("user_id").notNull(), // ID пользователя
+  joinedAt: text("joined_at").notNull().default(sql`now()`), // Дата вступления
+});
+
+export const clanBonuses = pgTable("clan_bonuses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clanId: text("clan_id").notNull(), // ID клана
+  userId: text("user_id").notNull(), // ID пользователя, получившего бонус
+  amount: text("amount").default("1000"), // Размер бонуса
+  claimedAt: text("claimed_at").notNull().default(sql`now()`), // Дата получения
+});
+
 export const insertReactionSubmissionSchema = createInsertSchema(reactionSubmissions).omit({
+  id: true,
+});
+
+export const insertClanSchema = createInsertSchema(clans).omit({
+  id: true,
+});
+
+export const insertClanMembershipSchema = createInsertSchema(clanMemberships).omit({
+  id: true,
+});
+
+export const insertClanBonusSchema = createInsertSchema(clanBonuses).omit({
   id: true,
 });
 
@@ -168,3 +205,9 @@ export type WebMessage = typeof webMessages.$inferSelect;
 export type InsertWebMessage = z.infer<typeof insertWebMessageSchema>;
 export type ReactionSubmission = typeof reactionSubmissions.$inferSelect;
 export type InsertReactionSubmission = z.infer<typeof insertReactionSubmissionSchema>;
+export type Clan = typeof clans.$inferSelect;
+export type InsertClan = z.infer<typeof insertClanSchema>;
+export type ClanMembership = typeof clanMemberships.$inferSelect;
+export type InsertClanMembership = z.infer<typeof insertClanMembershipSchema>;
+export type ClanBonus = typeof clanBonuses.$inferSelect;
+export type InsertClanBonus = z.infer<typeof insertClanBonusSchema>;

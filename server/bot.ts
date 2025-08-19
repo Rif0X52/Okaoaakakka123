@@ -453,6 +453,10 @@ export function setupBot() {
         } else if (user.registrationStep === 'awaiting_post_view_confirmation') {
           // Handle confirmation - this should be handled by callback buttons
           return;
+        } else if (user.registrationStep === 'creating_clan_name') {
+          await handleClanNameInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'adding_to_treasury') {
+          await handleTreasuryInput(Number(chatId), user, text);
         }
       }
 
@@ -624,6 +628,36 @@ export function setupBot() {
           break;
         case 'support_contact':
           await showSupportContact(chatId);
+          break;
+        case 'clan_menu':
+          await showClanMenu(chatId, user);
+          break;
+        case 'create_clan':
+          await startClanCreation(chatId, user);
+          break;
+        case 'join_clan':
+          await showJoinClanMenu(chatId, user);
+          break;
+        case 'my_clan':
+          await showMyClan(chatId, user);
+          break;
+        case 'delete_clan':
+          await confirmDeleteClan(chatId, user);
+          break;
+        case 'confirm_delete_clan':
+          await deleteClan(chatId, user);
+          break;
+        case 'cancel_delete_clan':
+          await showMyClan(chatId, user);
+          break;
+        case 'claim_clan_bonus':
+          await handleClanBonusClaim(user.telegramId, chatId);
+          break;
+        case 'back_to_clan':
+          await showClanMenu(chatId, user);
+          break;
+        case 'add_to_treasury':
+          await handleAddToTreasury(chatId, user);
           break;
         default:
           // Handle account switching
@@ -896,6 +930,7 @@ ID: ${user.telegramId}
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Дополнительно', callback_data: 'additional_menu' }],
+      [{ text: 'Клан', callback_data: 'clan_menu' }],
       [{ text: bonusStatus.available ? '🎁 Бонус (2500)' : `🎁 Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }],
       [{ text: '⭐ Донат', callback_data: 'donate_menu' }]
     ]
@@ -4162,6 +4197,437 @@ async function showSupportContact(chatId: number) {
   };
 
   await bot.sendMessage(chatId, supportText, { reply_markup: keyboard });
+}
+
+// Clan system functions
+async function showClanMenu(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+
+    if (userClan) {
+      // Пользователь уже в клане - показываем только кнопку "Мой клан"
+      const menuText = `Система кланов
+
+Вы состоите в клане "${userClan.name}"`;
+
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: 'Мой клан', callback_data: 'my_clan' }],
+          [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
+        ]
+      };
+
+      await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
+    } else {
+      // Пользователь не в клане - показываем опции создать или вступить
+      const menuText = `Система кланов
+
+Выберите что вам нужно:`;
+
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: 'Создать клан', callback_data: 'create_clan' }],
+          [{ text: 'Вступить в клан', callback_data: 'join_clan' }],
+          [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
+        ]
+      };
+
+      await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
+    }
+  } catch (error) {
+    log(`Error showing clan menu: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке меню кланов.');
+  }
+}
+
+async function startClanCreation(chatId: number, user: BotUser) {
+  try {
+    const userBalance = parseInt(user.hamsters || '0');
+    const clanCost = 100000; // 100к хамяфков
+
+    if (userBalance < clanCost) {
+      await bot.sendMessage(chatId, 
+        `Недостаточно средств для создания клана!\n\n` +
+        `Требуется: ${clanCost} хамяфков\n` +
+        `Ваш баланс: ${userBalance} хамяфков\n` +
+        `Не хватает: ${clanCost - userBalance} хамяфков`
+      );
+      return;
+    }
+
+    await storage.updateBotUser(user.id, {
+      registrationStep: 'creating_clan_name'
+    });
+
+    await bot.sendMessage(chatId, 
+      `Создание клана\n\n` +
+      `Стоимость создания: ${clanCost} хамяфков\n\n` +
+      `Придумайте название для вашего клана:\n` +
+      `• Минимум 3 символа\n` +
+      `• Максимум 30 символов\n` +
+      `• Русские/английские буквы, цифры и пробелы`
+    );
+  } catch (error) {
+    log(`Error starting clan creation: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании клана.');
+  }
+}
+
+async function handleClanNameInput(chatId: number, user: BotUser, name: string) {
+  try {
+    // Валидация названия клана
+    if (name.length < 3) {
+      await bot.sendMessage(chatId, 'Название клана должно содержать минимум 3 символа. Попробуйте еще раз:');
+      return;
+    }
+
+    if (name.length > 30) {
+      await bot.sendMessage(chatId, 'Название клана не должно превышать 30 символов. Попробуйте еще раз:');
+      return;
+    }
+
+    if (!/^[a-zA-Zа-яА-Я0-9\s]+$/.test(name)) {
+      await bot.sendMessage(chatId, 'Название клана может содержать только русские, латинские буквы, цифры и пробелы. Попробуйте еще раз:');
+      return;
+    }
+
+    // Проверяем уникальность названия
+    const existingClan = await storage.getClanByName(name);
+    if (existingClan) {
+      await bot.sendMessage(chatId, 'Клан с таким названием уже существует. Выберите другое название:');
+      return;
+    }
+
+    const clanCost = 100000;
+    const userBalance = parseInt(user.hamsters || '0');
+
+    if (userBalance < clanCost) {
+      await bot.sendMessage(chatId, 'Недостаточно средств для создания клана.');
+      await showClanMenu(chatId, user);
+      return;
+    }
+
+    // Списываем средства
+    await storage.addHamsters(user.id, -clanCost);
+
+    // Создаем клан
+    const newClan = await storage.createClan({
+      name: name,
+      ownerId: user.id,
+      treasury: '0',
+      maxMembers: '10'
+    });
+
+    // Добавляем создателя в клан
+    await storage.createClanMembership({
+      clanId: newClan.id,
+      userId: user.id
+    });
+
+    // Сбрасываем шаг регистрации
+    await storage.updateBotUser(user.id, {
+      registrationStep: 'none'
+    });
+
+    const newBalance = userBalance - clanCost;
+
+    await bot.sendMessage(chatId, 
+      `Клан "${name}" успешно создан!\n\n` +
+      `Владелец: ${user.nickname}\n` +
+      `Участников: 1\n` +
+      `Максимум участников: 10\n` +
+      `Казна: 0 хамяфков\n\n` +
+      `Списано с баланса: ${clanCost} хамяфков\n` +
+      `Ваш баланс: ${newBalance} хамяфков`
+    );
+
+    // Показываем информацию о клане
+    setTimeout(() => showMyClan(chatId, user), 2000);
+  } catch (error) {
+    log(`Error handling clan name input: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании клана.');
+  }
+}
+
+async function showJoinClanMenu(chatId: number, user: BotUser) {
+  try {
+    // Пока что простое сообщение - можно расширить позже
+    await bot.sendMessage(chatId, 
+      `Вступление в клан\n\n` +
+      `Функция вступления в существующие кланы будет добавлена позже.\n` +
+      `Пока что вы можете только создать свой клан.`
+    );
+  } catch (error) {
+    log(`Error showing join clan menu: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка.');
+  }
+}
+
+async function showMyClan(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+    
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане.');
+      await showClanMenu(chatId, user);
+      return;
+    }
+
+    const membersCount = await storage.getClanMembersCount(userClan.id);
+    const isOwner = userClan.ownerId === user.id;
+
+    // Проверяем доступность кланового бонуса
+    const clanBonusStatus = await getClanBonusStatus(user.telegramId);
+
+    let clanText = `Клан "${userClan.name}"\n\n`;
+    clanText += `Владелец: ${user.nickname}\n`;
+    clanText += `Участников: ${membersCount}\n`;
+    clanText += `Максимум: ${userClan.maxMembers}\n`;
+    clanText += `Казна: ${userClan.treasury} хамяфков`;
+
+    const buttons = [];
+
+    // Кнопка кланового бонуса
+    buttons.push([{
+      text: clanBonusStatus.available ? 'Клановый бонус (1000)' : `Клановый бонус (${clanBonusStatus.timeLeft})`,
+      callback_data: 'claim_clan_bonus'
+    }]);
+
+    // Кнопка пополнения казны
+    buttons.push([{
+      text: 'Пополнить казну',
+      callback_data: 'add_to_treasury'
+    }]);
+
+    // Если владелец - кнопка удаления клана
+    if (isOwner) {
+      buttons.push([{
+        text: 'Удалить клан',
+        callback_data: 'delete_clan'
+      }]);
+    }
+
+    buttons.push([{
+      text: 'Назад к кланам',
+      callback_data: 'back_to_clan'
+    }]);
+
+    const keyboard = { inline_keyboard: buttons };
+
+    await bot.sendMessage(chatId, clanText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing my clan: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке информации о клане.');
+  }
+}
+
+async function confirmDeleteClan(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+    
+    if (!userClan || userClan.ownerId !== user.id) {
+      await bot.sendMessage(chatId, 'Вы не можете удалить этот клан.');
+      return;
+    }
+
+    const confirmText = `Удаление клана\n\n` +
+      `Вы уверены, что хотите удалить клан "${userClan.name}"?\n` +
+      `Все данные клана будут безвозвратно утеряны.\n` +
+      `Казна клана: ${userClan.treasury} хамяфков будет потеряна.`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: 'Да, удалить', callback_data: 'confirm_delete_clan' },
+          { text: 'Отменить', callback_data: 'cancel_delete_clan' }
+        ]
+      ]
+    };
+
+    await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error confirming clan deletion: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка.');
+  }
+}
+
+async function deleteClan(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+    
+    if (!userClan || userClan.ownerId !== user.id) {
+      await bot.sendMessage(chatId, 'Вы не можете удалить этот клан.');
+      return;
+    }
+
+    // Удаляем клан
+    const deleted = await storage.deleteClan(userClan.id);
+
+    if (deleted) {
+      await bot.sendMessage(chatId, `Клан "${userClan.name}" успешно удален.`);
+      setTimeout(() => showClanMenu(chatId, user), 1000);
+    } else {
+      await bot.sendMessage(chatId, 'Произошла ошибка при удалении клана.');
+    }
+  } catch (error) {
+    log(`Error deleting clan: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при удалении клана.');
+  }
+}
+
+// Функция для проверки доступности кланового бонуса
+async function getClanBonusStatus(telegramId: string) {
+  try {
+    const user = await storage.getBotUserByTelegramId(telegramId);
+    if (!user) {
+      return { available: false, timeLeft: 'Пользователь не найден' };
+    }
+
+    const lastClaim = user.lastClanBonusClaim ? parseInt(user.lastClanBonusClaim) : 0;
+    const now = Date.now();
+    const timeSinceLastClaim = now - lastClaim;
+    const bonusCooldown = 12 * 60 * 60 * 1000; // 12 часов
+
+    if (timeSinceLastClaim >= bonusCooldown) {
+      return { available: true, timeLeft: '' };
+    }
+
+    const timeLeft = bonusCooldown - timeSinceLastClaim;
+    const hoursLeft = Math.floor(timeLeft / (60 * 60 * 1000));
+    const minutesLeft = Math.floor((timeLeft % (60 * 60 * 1000)) / (60 * 1000));
+
+    return {
+      available: false,
+      timeLeft: `${hoursLeft}ч ${minutesLeft}м`
+    };
+  } catch (error) {
+    log(`Error getting clan bonus status: ${error}`);
+    return { available: false, timeLeft: 'Ошибка' };
+  }
+}
+
+// Обработка получения кланового бонуса
+async function handleClanBonusClaim(telegramId: string, chatId: number) {
+  try {
+    const user = await storage.getBotUserByTelegramId(telegramId);
+    if (!user) {
+      await bot.sendMessage(chatId, 'Ошибка: пользователь не найден');
+      return;
+    }
+
+    const userClan = await storage.getUserClan(user.id);
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане!');
+      return;
+    }
+
+    const bonusStatus = await getClanBonusStatus(telegramId);
+
+    if (!bonusStatus.available) {
+      await bot.sendMessage(chatId,
+        `Клановый бонус недоступен!\n\n` +
+        `Осталось ждать: ${bonusStatus.timeLeft}\n` +
+        `Следующий клановый бонус: 1000 хамяфков`
+      );
+      return;
+    }
+
+    const bonusAmount = 1000;
+    const currentHamsters = parseInt(user.hamsters || '0');
+    const newBalance = currentHamsters + bonusAmount;
+    const now = Date.now();
+
+    await storage.updateBotUser(user.id, {
+      hamsters: newBalance.toString(),
+      lastClanBonusClaim: now.toString()
+    });
+
+    // Сохраняем информацию о бонусе
+    await storage.createClanBonus({
+      clanId: userClan.id,
+      userId: user.id,
+      amount: bonusAmount.toString()
+    });
+
+    await bot.sendMessage(chatId,
+      `Клановый бонус получен!\n\n` +
+      `Получено: ${bonusAmount} хамяфков\n` +
+      `Новый баланс: ${newBalance} хамяфков\n\n` +
+      `Следующий клановый бонус через 12 часов!`
+    );
+
+    log(`User ${user.nickname} claimed clan bonus: ${bonusAmount} hamsters, new balance: ${newBalance}`);
+
+  } catch (error) {
+    log(`Error claiming clan bonus: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при получении кланового бонуса. Попробуйте позже.');
+  }
+}
+
+// Добавить обработку пополнения казны
+async function handleAddToTreasury(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'adding_to_treasury'
+  });
+
+  await bot.sendMessage(chatId, 
+    `Пополнение казны клана\n\n` +
+    `Введите сумму хамяфков для пополнения казны:\n` +
+    `Минимум: 10 хамяфков`
+  );
+}
+
+async function handleTreasuryInput(chatId: number, user: BotUser, amountText: string) {
+  try {
+    const amount = parseInt(amountText);
+
+    if (isNaN(amount) || amount < 10) {
+      await bot.sendMessage(chatId, 'Неверная сумма! Введите число больше или равное 10:');
+      return;
+    }
+
+    const userBalance = parseInt(user.hamsters || '0');
+    if (userBalance < amount) {
+      await bot.sendMessage(chatId, 
+        `Недостаточно средств!\n\n` +
+        `Требуется: ${amount} хамяфков\n` +
+        `Ваш баланс: ${userBalance} хамяфков`
+      );
+      return;
+    }
+
+    const userClan = await storage.getUserClan(user.id);
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане!');
+      await storage.updateBotUser(user.id, { registrationStep: 'none' });
+      return;
+    }
+
+    // Списываем с баланса пользователя
+    await storage.addHamsters(user.id, -amount);
+
+    // Добавляем в казну клана
+    await storage.addToTreasury(userClan.id, amount);
+
+    // Сбрасываем шаг регистрации
+    await storage.updateBotUser(user.id, { registrationStep: 'none' });
+
+    const newBalance = userBalance - amount;
+    const newTreasury = parseInt(userClan.treasury || '0') + amount;
+
+    await bot.sendMessage(chatId, 
+      `Казна пополнена!\n\n` +
+      `Внесено: ${amount} хамяфков\n` +
+      `Ваш баланс: ${newBalance} хамяфков\n` +
+      `Казна клана: ${newTreasury} хамяфков`
+    );
+
+    // Показываем обновленную информацию о клане
+    setTimeout(() => showMyClan(chatId, user), 1500);
+  } catch (error) {
+    log(`Error handling treasury input: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при пополнении казны.');
+  }
 }
 
 // Stub functions for missing handlers
