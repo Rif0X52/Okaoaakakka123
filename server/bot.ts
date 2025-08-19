@@ -3947,15 +3947,18 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
   const userId = msg.from.id.toString();
 
   try {
-    // Check if user is chat owner or bot admin
-    const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+    // Check if user is bot admin (can manage any chat) or chat owner
     const isBotAdmin = userId === '7799297944'; // Admin telegram ID
     
-    if (chatMember.status !== 'creator' && !isBotAdmin) {
-      await bot.sendMessage(chatId, 'Только владелец чата или администратор бота может управлять настройками модерации.', {
-        reply_to_message_id: msg.message_id
-      });
-      return;
+    if (!isBotAdmin) {
+      // If not bot admin, check if user is chat owner
+      const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+      if (chatMember.status !== 'creator') {
+        await bot.sendMessage(chatId, 'Только владелец чата или администратор бота может управлять настройками модерации.', {
+          reply_to_message_id: msg.message_id
+        });
+        return;
+      }
     }
 
     // Get or create chat record
