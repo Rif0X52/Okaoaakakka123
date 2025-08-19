@@ -2902,7 +2902,11 @@ async function checkRealSubscription(telegramId: string, link: string): Promise<
     const isSubscribed = ['member', 'administrator', 'creator'].includes(chatMember.status);
     return { subscribed: isSubscribed, error: false };
   } catch (error: any) {
-    log(`Error checking real subscription: ${error}`);
+    // Don't log every single error - too spammy
+    // Only log if it's not a "chat not found" error
+    if (!error.message?.includes('chat not found')) {
+      log(`Error checking real subscription: ${error}`);
+    }
     return { subscribed: false, error: true }; // Indicate this was an error, not unsubscription
   }
 }
@@ -4714,28 +4718,50 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
       parseInt(b.treasury || '0') - parseInt(a.treasury || '0')
     );
 
-    let statsText = `Топ кланов по казне\n\n`;
+    let statsText = `Топ 100 кланов по казне\n\n`;
 
-    for (let i = 0; i < Math.min(10, sortedClans.length); i++) {
+    // Показываем до 100 кланов
+    for (let i = 0; i < Math.min(100, sortedClans.length); i++) {
       const clan = sortedClans[i];
-      const owner = await storage.getBotUser(clan.ownerId);
-      const membersCount = await storage.getClanMembersCount(clan.id);
-      
       const position = i + 1;
       
-      statsText += `${position}. ${clan.name}\n`;
-      statsText += `   Казна: ${clan.treasury} хамяфков\n`;
-      statsText += `   Владелец: ${owner?.nickname || 'Неизвестен'}\n`;
-      statsText += `   Участников: ${membersCount}\n\n`;
+      statsText += `${position}. ${clan.name} - ${clan.treasury} хамяфков\n`;
     }
 
-    const keyboard = {
-      inline_keyboard: [
-        [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
-      ]
-    };
-
-    await bot.sendMessage(chatId, statsText, { reply_markup: keyboard });
+    // Если статистика слишком длинная, разбиваем на части
+    if (statsText.length > 4000) {
+      // Отправляем первую часть
+      const firstPart = statsText.substring(0, 4000);
+      const lastNewline = firstPart.lastIndexOf('\n');
+      const firstMessage = firstPart.substring(0, lastNewline);
+      
+      await bot.sendMessage(chatId, firstMessage);
+      
+      // Отправляем остальную часть
+      const remainingText = statsText.substring(lastNewline + 1);
+      if (remainingText.length > 0) {
+        const keyboard = {
+          inline_keyboard: [
+            [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
+          ]
+        };
+        await bot.sendMessage(chatId, remainingText, { reply_markup: keyboard });
+      } else {
+        const keyboard = {
+          inline_keyboard: [
+            [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
+          ]
+        };
+        await bot.sendMessage(chatId, 'Статистика завершена.', { reply_markup: keyboard });
+      }
+    } else {
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
+        ]
+      };
+      await bot.sendMessage(chatId, statsText, { reply_markup: keyboard });
+    }
   } catch (error) {
     log(`Error showing clan treasury stats: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при загрузке статистики.');
