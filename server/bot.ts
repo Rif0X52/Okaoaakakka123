@@ -809,6 +809,25 @@ export function setupBot() {
             const clanId = params[1];
             await confirmRemoveMember(chatId, user, memberId, clanId);
           }
+          // Обработка короткой версии callback для удаления участников
+          else if (data.startsWith('crm_')) {
+            const params = data.replace('crm_', '').split('_');
+            const memberIdSuffix = params[0];
+            const clanIdSuffix = params[1];
+            
+            // Найти полные ID по суффиксам
+            const allUsers = await storage.getBotUsers();
+            const memberUser = allUsers.find((u: any) => u.id.endsWith(memberIdSuffix));
+            
+            const allClans = await storage.getAllClans();
+            const clan = allClans.find(c => c.id.endsWith(clanIdSuffix));
+            
+            if (memberUser && clan) {
+              await confirmRemoveMember(chatId, user, memberUser.id, clan.id);
+            } else {
+              await bot.sendMessage(chatId, 'Ошибка: участник или клан не найдены.');
+            }
+          }
 
 
           break;
@@ -1483,7 +1502,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError('Новая регистрация', adminMessage, user.telegramId);
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin notification: ${error}`);
@@ -1500,7 +1519,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin new user notification: ${error}`);
@@ -1518,7 +1537,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for account deletion: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin account deletion notification: ${error}`);
@@ -1536,7 +1555,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for nickname change: ${user.nickname} -> ${newNickname}`);
   } catch (error) {
     log(`Error sending admin nickname change notification: ${error}`);
@@ -1555,7 +1574,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for contact change: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin contact change notification: ${error}`);
@@ -1571,7 +1590,7 @@ Telegram ID: ${telegramId}
 Ошибка: ${errorMessage}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin error notification sent: ${operation}`);
   } catch (error) {
     log(`Error sending admin error notification: ${error}`);
@@ -1587,7 +1606,7 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 Бонус: 15000 хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin referral bonus notification sent: ${referrer.nickname} -> ${newUser.nickname}`);
   } catch (error) {
     log(`Error sending admin referral bonus notification: ${error}`);
@@ -2835,7 +2854,7 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
 Цель подписчиков: ${adInfo.subscribers}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for new ad: ${title} by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin ad notification: ${error}`);
@@ -2854,7 +2873,7 @@ async function notifyAdminPostViewAdCreated(user: BotUser, adInfo: any) {
 Общая сумма: ${adInfo.totalAmount} хамяфек
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for new post view ad by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin post view ad notification: ${error}`);
@@ -2880,7 +2899,7 @@ async function notifyAdminReactionTaskForReview(user: BotUser, task: any, reacti
       ]
     };
 
-    await notifyAllAdmins(adminMessage, keyboard);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for reaction task review by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin reaction task review notification: ${error}`);
@@ -2899,7 +2918,7 @@ async function notifyAdminReactionProofForReview(user: BotUser, taskId: string, 
 
 Отправьте /admin_menu для проверки доказательств`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for reaction proof review by ${user.nickname} for task ${taskId}`);
   } catch (error) {
     log(`Error sending admin reaction proof review notification: ${error}`);
@@ -2917,7 +2936,7 @@ async function notifyAdminReactionProofReview(adminUser: BotUser, task: any, pro
 Награждено: ${awardedHamsters} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for reaction proof review result: ${action} for user ${proof.userId} on task ${task.id}`);
   } catch (error) {
     log(`Error sending admin reaction proof review result notification: ${error}`);
@@ -3064,7 +3083,7 @@ async function notifyAdminPenalty(userNickname: string, taskTitle: string, penal
 Новый баланс: ${newBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for penalty: ${userNickname}`);
   } catch (error) {
     log(`Error sending admin penalty notification: ${error}`);
@@ -3230,7 +3249,7 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
 Баланс получателя: ${receiverBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
   } catch (error) {
     log(`Error sending admin transfer notification: ${error}`);
@@ -3451,7 +3470,7 @@ async function notifyAdminRoulette(chatId: number, winningColor: string, winners
 
     adminMessage += `\nДата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for roulette in chat ${chatId}`);
   } catch (error) {
     log(`Error sending admin roulette notification: ${error}`);
@@ -3639,7 +3658,7 @@ async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount
 💰 Возвращено: ${refundAmount} хамяфков
 📅 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notification sent for task deletion: ${task.title} by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin task deletion notification: ${error}`);
@@ -3998,7 +4017,7 @@ async function notifyAdminAboutAppeal(user: BotUser, proofId: string) {
 
 Используйте /admin_menu для просмотра всех апелляций.`;
 
-    await notifyAllAdmins(adminMessage);
+    await notifyAdminError("Уведомление", adminMessage, "");
     log(`Admin notified about appeal: ${proofId} from user ${user.nickname}`);
   } catch (error) {
     log(`Error notifying admin about appeal: ${error}`);
@@ -5023,13 +5042,21 @@ async function requestJoinClan(chatId: number, user: BotUser, clanId: string) {
     };
 
     // Уведомляем владельца
-    await bot.sendMessage(clanOwner.telegramId, requestText, { reply_markup: keyboard });
+    try {
+      await bot.sendMessage(parseInt(clanOwner.telegramId), requestText, { reply_markup: keyboard });
+    } catch (error) {
+      log(`Could not notify clan owner ${clanOwner.nickname}: ${error}`);
+    }
 
     // Уведомляем заместителя, если есть
     if (targetClan.deputyId) {
       const deputy = await storage.getBotUser(targetClan.deputyId);
       if (deputy) {
-        await bot.sendMessage(deputy.telegramId, requestText, { reply_markup: keyboard });
+        try {
+          await bot.sendMessage(parseInt(deputy.telegramId), requestText, { reply_markup: keyboard });
+        } catch (error) {
+          log(`Could not notify clan deputy ${deputy.nickname}: ${error}`);
+        }
       }
     }
 
@@ -5126,12 +5153,18 @@ async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: 
     );
 
     // Уведомляем нового участника
-    await bot.sendMessage(requestUser.telegramId, 
-      `Поздравляем!\n\n` +
-      `Вы приняты в клан "${clan.name}"!\n` +
-      `Принял: ${admin.nickname}\n\n` +
-      `Добро пожаловать в команду!`
-    );
+    try {
+      await bot.sendMessage(parseInt(requestUser.telegramId), 
+        `Поздравляем!
+
+Вы приняты в клан "${clan.name}"!
+Принял: ${admin.nickname}
+
+Добро пожаловать в команду!`
+      );
+    } catch (error) {
+      log(`Could not notify accepted user ${requestUser.nickname}: ${error}`);
+    }
 
     log(`User ${requestUser.nickname} accepted to clan ${clan.name} by ${admin.nickname}`);
   } catch (error) {
@@ -5193,10 +5226,15 @@ async function rejectClanJoinRequest(chatId: number, admin: BotUser, requestId: 
     );
 
     // Уведомляем пользователя
-    await bot.sendMessage(requestUser.telegramId, 
-      `Ваш запрос на вступление в клан "${clan.name}" отклонен.\n\n` +
-      `Попробуйте найти другой клан или создать свой!`
-    );
+    try {
+      await bot.sendMessage(parseInt(requestUser.telegramId), 
+        `Ваш запрос на вступление в клан "${clan.name}" отклонен.
+
+Попробуйте найти другой клан или создать свой!`
+      );
+    } catch (error) {
+      log(`Could not notify rejected user ${requestUser.nickname}: ${error}`);
+    }
 
     log(`User ${requestUser.nickname} rejected from clan ${clan.name} by ${admin.nickname}`);
   } catch (error) {
@@ -5311,13 +5349,17 @@ async function removeClanDeputy(chatId: number, owner: BotUser, clanId: string) 
     await storage.setClanDeputy(clanId, null);
 
     await bot.sendMessage(chatId, 
-      `🛡️ ${deputy?.nickname || 'Заместитель'} снят с должности заместителя клана "${clan.name}".`
+      `${deputy?.nickname || 'Заместитель'} снят с должности заместителя клана "${clan.name}".`
     );
 
     if (deputy) {
-      await bot.sendMessage(deputy.telegramId, 
-        `📢 Вы сняты с должности заместителя клана "${clan.name}".`
-      );
+      try {
+        await bot.sendMessage(parseInt(deputy.telegramId), 
+          `Вы сняты с должности заместителя клана "${clan.name}".`
+        );
+      } catch (error) {
+        log(`Could not notify removed deputy ${deputy.nickname}: ${error}`);
+      }
     }
 
     // Обновляем информацию о клане
@@ -5377,11 +5419,16 @@ async function handleDeputyNicknameInput(chatId: number, owner: BotUser, nicknam
     );
 
     // Уведомить нового заместителя
-    await bot.sendMessage(deputyUser.telegramId, 
-      `Поздравляем!\n\n` +
-      `Вы назначены заместителем клана "${clan.name}"!\n` +
-      `Теперь у вас есть права администратора клана.`
-    );
+    try {
+      await bot.sendMessage(parseInt(deputyUser.telegramId), 
+        `Поздравляем!
+
+Вы назначены заместителем клана "${clan.name}"!
+Теперь у вас есть права администратора клана.`
+      );
+    } catch (error) {
+      log(`Could not notify new deputy ${deputyUser.nickname}: ${error}`);
+    }
 
     // Показать обновленную информацию о клане
     setTimeout(() => showMyClan(chatId, owner), 1000);
@@ -5547,10 +5594,12 @@ async function handleRemoveMemberNicknameInput(chatId: number, admin: BotUser, n
       `Клан: ${clan.name}\n\n` +
       `Вы уверены, что хотите удалить этого участника из клана?`;
 
+    // Используем более короткую callback_data чтобы избежать BUTTON_DATA_INVALID
+    const shortCallbackData = `crm_${memberUser.id.slice(-8)}_${clanId.slice(-8)}`;
     const keyboard = {
       inline_keyboard: [
         [
-          { text: 'Да, удалить', callback_data: `confirm_remove_member_${memberUser.id}_${clanId}` },
+          { text: 'Да, удалить', callback_data: shortCallbackData },
           { text: 'Отменить', callback_data: 'my_clan' }
         ]
       ]
