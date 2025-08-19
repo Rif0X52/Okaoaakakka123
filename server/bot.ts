@@ -2629,16 +2629,6 @@ async function showEarnReactions(chatId: number, user: BotUser) {
     for (const task of availableTasks.slice(0, 10)) {
       const remainingReactions = parseInt(task.reactionsNeeded || '0') - parseInt(task.reactionsGot || '0');
 
-      // Show task type and description
-      if (task.messageLink) {
-        earnText += `📝 Реакция на пост\n`;
-        earnText += `🔗 Ссылка: ${task.messageLink}\n`;
-      } else if (task.photoFileId) {
-        earnText += `📷 Реакция на фото\n`;
-      } else {
-        earnText += `⭐ Любая реакция\n`;
-      }
-      
       earnText += `💰 Награда: ${task.pricePerReaction} хамяфков\n`;
       earnText += `📊 Осталось мест: ${remainingReactions}\n`;
       earnText += `\n`;
@@ -4102,8 +4092,32 @@ async function handleForwardedMessage(chatId: number, user: BotUser, msg: any) {
 }
 
 async function handleChannelAdInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handleChannelAdInput called');
+  // Validate channel link format
+  if (!isValidTelegramLink(text)) {
+    await bot.sendMessage(chatId, `Неверный формат ссылки!
+
+Отправьте ссылку на ваш канал в формате:
+• @channel_name
+• https://t.me/channel_name
+
+Пример: @my_channel`);
+    return;
+  }
+
+  const title = extractTitleFromLink(text);
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      type: 'channel',
+      link: text,
+      title: title
+    }),
+    registrationStep: 'awaiting_ad_price'
+  });
+
+  await bot.sendMessage(chatId, `Канал принят: ${title}
+
+Теперь укажите цену за подписчика (от 600 до 2000 хамяфков):`);
 }
 
 async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
@@ -4120,11 +4134,9 @@ async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
   }
 
   const title = extractTitleFromLink(text);
-  const adInfo = JSON.parse(user.password || '{}');
 
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({
-      ...adInfo,
       type: 'chat',
       link: text,
       title: title
