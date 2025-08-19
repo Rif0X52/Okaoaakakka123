@@ -918,7 +918,7 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
-    [{ text: 'Поддержка', callback_data: 'support_contact' }]
+    [{ text: 'Поддержка', url: 'https://t.me/tg_sendo' }]
   ];
 
   // Add create account button if user has less than 3 accounts
