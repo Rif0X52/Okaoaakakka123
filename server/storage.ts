@@ -743,12 +743,16 @@ export class FileStorage implements IStorage {
   }
 
   async getPendingReactionTasks(excludeUserId?: string): Promise<any[]> {
-    const reactionTasks = this.adTasks.filter(task => 
-      task.type === 'reaction' && 
-      task.isActive && 
-      parseInt(task.remainingAmount || '0') > 0 &&
-      (!excludeUserId || task.creatorId !== excludeUserId)
-    );
+    const reactionTasks = this.adTasks.filter(task => {
+      const remainingReactions = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+      const hasRemainingBudget = parseInt(task.remainingAmount || '0') > 0;
+      
+      return task.type === 'reaction' && 
+        task.isActive && 
+        remainingReactions > 0 &&
+        hasRemainingBudget &&
+        (!excludeUserId || task.creatorId !== excludeUserId);
+    });
 
     return reactionTasks.map(task => ({
       id: task.id,

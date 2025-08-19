@@ -2597,7 +2597,14 @@ async function showEarnReactions(chatId: number, user: BotUser) {
   try {
     const reactionTasks = await storage.getPendingReactionTasks(user.id);
 
-    if (reactionTasks.length === 0) {
+    // Filter out completed tasks and tasks with no remaining reactions
+    const availableTasks = reactionTasks.filter(task => {
+      const remainingReactions = parseInt(task.reactionsNeeded || '0') - parseInt(task.reactionsGot || '0');
+      const hasRemainingBudget = parseInt(task.totalCost || '0') > 0;
+      return remainingReactions > 0 && hasRemainingBudget && task.status === 'active';
+    });
+
+    if (availableTasks.length === 0) {
       await bot.sendMessage(chatId, `Задания на реакции
 
 Пока нет доступных заданий.
@@ -2619,9 +2626,8 @@ async function showEarnReactions(chatId: number, user: BotUser) {
 
     const buttons = [];
 
-    for (const task of reactionTasks.slice(0, 10)) {
+    for (const task of availableTasks.slice(0, 10)) {
       const remainingReactions = parseInt(task.reactionsNeeded || '0') - parseInt(task.reactionsGot || '0');
-      if (remainingReactions <= 0) continue;
 
       earnText += `Награда: ${task.pricePerReaction} хамяфков\n`;
       earnText += `Осталось мест: ${remainingReactions}\n`;
@@ -2666,7 +2672,7 @@ async function showEarnReactions(chatId: number, user: BotUser) {
       }
 
       // Add separator between tasks if there are more tasks
-      if (reactionTasks.indexOf(task) < reactionTasks.length - 1) {
+      if (availableTasks.indexOf(task) < availableTasks.length - 1) {
         earnText += `---\n\n`;
       }
     }
