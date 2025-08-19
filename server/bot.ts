@@ -454,6 +454,9 @@ export function setupBot() {
           await handleReactionProofInput(Number(chatId), user, msg);
         } else if (user.registrationStep && user.registrationStep.startsWith('awaiting_reaction_proof_')) {
           await handleReactionProofInput(Number(chatId), user, msg);
+        } else if (user.registrationStep === 'awaiting_post_view_confirmation') {
+          // Handle confirmation - this should be handled by callback buttons
+          return;
         }
       }
 
@@ -2723,6 +2726,25 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
   }
 }
 
+async function notifyAdminPostViewAdCreated(user: BotUser, adInfo: any) {
+  try {
+    const adminMessage = `Создана новая реклама просмотра постов!
+
+Пользователь: ${user.nickname} (${user.telegramId})
+Канал: ${adInfo.title}
+Ссылка: ${adInfo.channelLink}
+Цена за просмотр: ${adInfo.price} хамяфек
+Количество просмотров: ${adInfo.views}
+Общая сумма: ${adInfo.totalAmount} хамяфек
+Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await bot.sendMessage(ADMIN_ID, adminMessage);
+    log(`Admin notification sent for new post view ad by ${user.nickname}`);
+  } catch (error) {
+    log(`Error sending admin post view ad notification: ${error}`);
+  }
+}
+
 async function notifyAdminReactionTaskForReview(user: BotUser, task: any, title: string) {
   try {
     const adminMessage = `Новое задание на реакцию для проверки!
@@ -4087,8 +4109,34 @@ async function showCommands(chatId: number, user: BotUser) {
 
 // Stub functions for missing handlers
 async function handleForwardedMessage(chatId: number, user: BotUser, msg: any) {
-  // Stub implementation
-  log('handleForwardedMessage called');
+  if (user.registrationStep !== 'awaiting_post_message') {
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  
+  if (adInfo.type !== 'post_view') {
+    return;
+  }
+
+  // Save the forwarded message content
+  const messageText = msg.text || msg.caption || '';
+  const channelId = msg.forward_from_chat?.id;
+  const messageId = msg.forward_from_message_id;
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      postMessage: messageText,
+      channelId: channelId ? channelId.toString() : null,
+      messageId: messageId ? messageId.toString() : null
+    }),
+    registrationStep: 'awaiting_post_price'
+  });
+
+  await bot.sendMessage(chatId, `Сообщение сохранено!
+
+Теперь укажите цену за просмотр (от 100 до 500 хамяфков):`);
 }
 
 async function handleChannelAdInput(chatId: number, user: BotUser, text: string) {
@@ -4150,18 +4198,108 @@ async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
 }
 
 async function handlePostViewInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handlePostViewInput called');
+  // Validate channel link format
+  if (!isValidTelegramLink(text)) {
+    await bot.sendMessage(chatId, `Неверный формат ссылки!
+
+Отправьте ссылку на ваш канал в формате:
+• @channel_name
+• https://t.me/channel_name
+
+Пример: @my_channel`);
+    return;
+  }
+
+  const title = extractTitleFromLink(text);
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      type: 'post_view',
+      channelLink: text,
+      title: title
+    }),
+    registrationStep: 'awaiting_post_message'
+  });
+
+  await bot.sendMessage(chatId, `Канал принят: ${title}
+
+Теперь перешлите сообщение из этого канала, которое должны просматривать пользователи.
+
+Просто перешлите любое сообщение из канала сюда.`);
 }
 
 async function handlePostPriceInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handlePostPriceInput called');
+  const price = parseInt(text);
+
+  if (isNaN(price) || price < 100 || price > 500) {
+    await bot.sendMessage(chatId, 'Неверная цена! Укажите цену от 100 до 500 хамяфков за просмотр.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      price: price
+    }),
+    registrationStep: 'awaiting_post_views'
+  });
+
+  await bot.sendMessage(chatId, `Цена установлена: ${price} хамяфков за просмотр.
+
+Сколько просмотров вам нужно? (минимум 1):`);
 }
 
 async function handlePostViewsInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handlePostViewsInput called');
+  const views = parseInt(text);
+
+  if (isNaN(views) || views < 1) {
+    await bot.sendMessage(chatId, 'Неверное количество просмотров! Укажите число больше 0.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  const price = adInfo.price || 100;
+  const totalAmount = views * price;
+  const userBalance = parseInt(user.hamsters || '0');
+
+  if (totalAmount > userBalance) {
+    await bot.sendMessage(chatId, 
+      `Недостаточно средств!\n\n` +
+      `Требуется: ${totalAmount} хамяфков\n` +
+      `Ваш баланс: ${userBalance} хамяфков\n` +
+      `Не хватает: ${totalAmount - userBalance} хамяфков`
+    );
+    return;
+  }
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      views: views,
+      totalAmount: totalAmount
+    }),
+    registrationStep: 'awaiting_post_view_confirmation'
+  });
+
+  const confirmText = `Подтверждение рекламы просмотра постов
+
+Канал: ${adInfo.title}
+Сообщение: [Сохранено]
+Цена за просмотр: ${price} хамяфков
+Количество просмотров: ${views}
+Общая стоимость: ${totalAmount} хамяфков
+
+Средства (${totalAmount} хамяфков) будут списаны с вашего баланса после подтверждения.`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: 'Подтвердить и создать рекламу', callback_data: 'confirm_post_view_ad' }],
+      [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
 }
 
 async function handleAdPriceInput(chatId: number, user: BotUser, text: string) {
@@ -4322,8 +4460,71 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
 }
 
 async function confirmPostViewAd(chatId: number, user: BotUser) {
-  // Stub implementation
-  log('confirmPostViewAd called');
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.channelLink || !adInfo.views || !adInfo.totalAmount) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    const userBalance = parseInt(user.hamsters || '0');
+    const totalAmount = parseInt(adInfo.totalAmount);
+
+    if (totalAmount > userBalance) {
+      await bot.sendMessage(chatId, 'Недостаточно средств для создания рекламы.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Deduct cost from user balance
+    await storage.addHamsters(user.id, -totalAmount);
+
+    // Create the post view ad task
+    const newTask = await storage.createAdTask({
+      creatorId: user.id,
+      type: 'post_view',
+      title: `Просмотр поста из ${adInfo.title}`,
+      link: adInfo.channelLink,
+      rewardPerSubscriber: adInfo.price.toString(),
+      subscribersNeeded: adInfo.views.toString(),
+      subscribersGot: '0',
+      remainingAmount: adInfo.totalAmount.toString(),
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      postMessage: adInfo.postMessage || null,
+      channelId: adInfo.channelId || null,
+      messageId: adInfo.messageId || null
+    });
+
+    // Reset user state
+    await storage.updateBotUser(user.id, {
+      password: '',
+      registrationStep: 'none'
+    });
+
+    const newBalance = userBalance - totalAmount;
+
+    await bot.sendMessage(chatId, 
+      `✅ Реклама просмотра постов создана!\n\n` +
+      `Канал: ${adInfo.title}\n` +
+      `Цена за просмотр: ${adInfo.price} хамяфков\n` +
+      `Нужно просмотров: ${adInfo.views}\n` +
+      `Списано с баланса: ${totalAmount} хамяфков\n` +
+      `Ваш баланс: ${newBalance} хамяфков\n\n` +
+      `Задание активно и доступно другим пользователям!`
+    );
+
+    // Notify admin about new post view ad
+    await notifyAdminPostViewAdCreated(user, adInfo);
+
+    await showAdvertiseMenu(chatId, user);
+  } catch (error: any) {
+    log(`Error confirming post view ad: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
+    await showAdvertiseMenu(chatId, user);
+  }
 }
 
 export { bot };
