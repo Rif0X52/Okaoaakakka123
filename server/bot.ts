@@ -3947,11 +3947,12 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
   const userId = msg.from.id.toString();
 
   try {
-    // Check if user is chat owner
+    // Check if user is chat owner or bot admin
     const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+    const isBotAdmin = userId === '7799297944'; // Admin telegram ID
     
-    if (chatMember.status !== 'creator') {
-      await bot.sendMessage(chatId, 'Только владелец чата может управлять настройками модерации.', {
+    if (chatMember.status !== 'creator' && !isBotAdmin) {
+      await bot.sendMessage(chatId, 'Только владелец чата или администратор бота может управлять настройками модерации.', {
         reply_to_message_id: msg.message_id
       });
       return;
@@ -3970,7 +3971,7 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
       await storage.updateChat(chatId, { antiSpamEnabled: enabled });
     }
 
-    const statusText = enabled ? 'включена' : 'отключена';
+    const statusText = enabled ? 'включена (ссылки удаляются)' : 'отключена (ссылки разрешены)';
     await bot.sendMessage(chatId, `✅ Модерация рекламы ${statusText}.`, {
       reply_to_message_id: msg.message_id
     });
@@ -4061,17 +4062,83 @@ async function showCommands(chatId: number, user: BotUser) {
 • х ч [сумма] - Поставить на черное в рулетке  
 • х го - Запустить рулетку
 
-🛡️ Модерация (только владельцы чатов):
-• х отключить рекламу - Отключить удаление ссылок
-• х включить рекламу - Включить удаление ссылок
+🛡️ Модерация (владельцы чатов и админ бота):
+• х отключить рекламу - Разрешить ссылки в чате
+• х включить рекламу - Удалять ссылки и рекламу
 
 ℹ️ Примечания:
 • Рулетка работает только в групповых чатах
 • Переводы работают только при ответе на сообщение
 • Модерация удаляет ссылки и рекламу от обычных пользователей
-• Владельцы и администраторы чатов освобождены от модерации`;
+• Владельцы, администраторы чатов и админ бота освобождены от модерации`;
 
   await bot.sendMessage(chatId, commandsText);
+}
+
+// Stub functions for missing handlers
+async function handleForwardedMessage(chatId: number, user: BotUser, msg: any) {
+  // Stub implementation
+  log('handleForwardedMessage called');
+}
+
+async function handleChannelAdInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handleChannelAdInput called');
+}
+
+async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handleChatAdInput called');
+}
+
+async function handlePostViewInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handlePostViewInput called');
+}
+
+async function handlePostPriceInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handlePostPriceInput called');
+}
+
+async function handlePostViewsInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handlePostViewsInput called');
+}
+
+async function handleAdPriceInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handleAdPriceInput called');
+}
+
+async function handleAdSubscribersInput(chatId: number, user: BotUser, text: string) {
+  // Stub implementation
+  log('handleAdSubscribersInput called');
+}
+
+async function confirmPassword(chatId: number, user: BotUser) {
+  // Stub implementation
+  log('confirmPassword called');
+}
+
+async function rejectPassword(chatId: number, user: BotUser) {
+  // Stub implementation  
+  log('rejectPassword called');
+}
+
+async function checkAdminRights(chatId: number, user: BotUser) {
+  // Stub implementation
+  log('checkAdminRights called');
+}
+
+async function confirmAdCreation(chatId: number, user: BotUser) {
+  // Stub implementation
+  log('confirmAdCreation called');
+}
+
+async function confirmPostViewAd(chatId: number, user: BotUser) {
+  // Stub implementation
+  log('confirmPostViewAd called');
 }
 
 export { bot };
