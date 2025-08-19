@@ -342,8 +342,19 @@ export function setupBot() {
         return;
       }
 
-      // In group chats, only handle hamsters transfer and balance check
+      // In group chats, handle commands and moderation
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
+        // Check for anti-spam toggle commands (owner only)
+        if (text.toLowerCase() === 'х отключить рекламу') {
+          await handleAntiSpamToggle(msg, false);
+          return;
+        }
+
+        if (text.toLowerCase() === 'х включить рекламу') {
+          await handleAntiSpamToggle(msg, true);
+          return;
+        }
+
         // Check for balance request (just "х")
         if (text.toLowerCase() === 'х') {
           await handleBalanceCheck(msg);
@@ -374,7 +385,8 @@ export function setupBot() {
           return;
         }
 
-
+        // Check for spam links and moderate them
+        await handleAntiSpamModeration(msg);
 
         // Ignore all other messages in group chats
         return;
@@ -443,6 +455,11 @@ export function setupBot() {
         } else if (user.registrationStep && user.registrationStep.startsWith('awaiting_reaction_proof_')) {
           await handleReactionProofInput(Number(chatId), user, msg);
         }
+      }
+
+      // Apply anti-spam moderation in group chats after all command processing
+      if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
+        await handleAntiSpamModeration(msg);
       }
     } catch (error: any) {
       log(`Error handling message: ${error}`);
@@ -602,6 +619,9 @@ export function setupBot() {
           break;
         case 'additional_menu':
           await showAdditionalMenu(chatId);
+          break;
+        case 'show_commands':
+          await showCommands(chatId, user);
           break;
         default:
           // Handle account switching
@@ -894,7 +914,8 @@ async function showAdditionalMenu(chatId: number) {
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
-    [{ text: 'Реф ссылка', callback_data: 'referral_link' }]
+    [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
+    [{ text: 'Команды', callback_data: 'show_commands' }]
   ];
 
   // Add create account button if user has less than 3 accounts
@@ -3919,5 +3940,138 @@ setInterval(checkAutoCompensations, 60 * 60 * 1000); // Check every hour
 
 // Start penalty checking (run every 3 seconds)
 setInterval(checkPendingPenalties, 3 * 1000); // Check every 3 seconds
+
+// Anti-spam moderation functions
+async function handleAntiSpamToggle(msg: any, enabled: boolean) {
+  const chatId = msg.chat.id.toString();
+  const userId = msg.from.id.toString();
+
+  try {
+    // Check if user is chat owner
+    const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+    
+    if (chatMember.status !== 'creator') {
+      await bot.sendMessage(chatId, 'Только владелец чата может управлять настройками модерации.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Get or create chat record
+    let chat = await storage.getChat(chatId);
+    if (!chat) {
+      chat = await storage.createChat({
+        telegramChatId: chatId,
+        chatTitle: msg.chat.title || null,
+        chatType: msg.chat.type,
+        antiSpamEnabled: enabled
+      });
+    } else {
+      await storage.updateChat(chatId, { antiSpamEnabled: enabled });
+    }
+
+    const statusText = enabled ? 'включена' : 'отключена';
+    await bot.sendMessage(chatId, `✅ Модерация рекламы ${statusText}.`, {
+      reply_to_message_id: msg.message_id
+    });
+
+    log(`Anti-spam toggled in chat ${chatId}: ${enabled}`);
+  } catch (error) {
+    log(`Error toggling anti-spam: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при изменении настроек модерации.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleAntiSpamModeration(msg: any) {
+  const chatId = msg.chat.id.toString();
+  const userId = msg.from.id.toString();
+  const text = msg.text || '';
+
+  try {
+    // Get chat settings
+    const chat = await storage.getChat(chatId);
+    
+    // If no chat record or anti-spam is disabled, skip moderation
+    if (!chat || !chat.antiSpamEnabled) {
+      return;
+    }
+
+    // Check if user is admin or owner (they are exempt from moderation)
+    const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+    if (chatMember.status === 'creator' || chatMember.status === 'administrator') {
+      return;
+    }
+
+    // Check for links and spam patterns
+    const linkPatterns = [
+      /https?:\/\/[^\s]+/gi,
+      /t\.me\/[^\s]+/gi,
+      /@[a-zA-Z0-9_]+/gi,
+      /телеграм\s*канал/gi,
+      /подписывайтесь/gi,
+      /переходите\s*по\s*ссылке/gi,
+      /реклама/gi,
+      /продаю/gi,
+      /покупаю/gi,
+      /заработок/gi
+    ];
+
+    const containsSpam = linkPatterns.some(pattern => pattern.test(text.toLowerCase()));
+
+    if (containsSpam) {
+      // Delete the message
+      await bot.deleteMessage(chatId, msg.message_id);
+      
+      // Send warning message (will auto-delete after 10 seconds)
+      const warningMsg = await bot.sendMessage(chatId, 
+        `⚠️ Сообщение от ${msg.from.first_name} удалено (содержит рекламу/ссылки).`,
+        { reply_to_message_id: msg.message_id }
+      );
+
+      // Delete warning message after 10 seconds
+      setTimeout(async () => {
+        try {
+          await bot.deleteMessage(chatId, warningMsg.message_id);
+        } catch (error) {
+          // Ignore if message is already deleted
+        }
+      }, 10000);
+
+      log(`Spam message deleted in chat ${chatId} from user ${userId}: ${text.substring(0, 50)}...`);
+    }
+  } catch (error) {
+    log(`Error in anti-spam moderation: ${error}`);
+  }
+}
+
+// Commands list function
+async function showCommands(chatId: number, user: BotUser) {
+  const commandsText = `📋 Команды бота
+
+🏠 Основные команды:
+• /start - Запуск бота
+• /menu - Главное меню
+
+💰 Команды в чатах:
+• х - Проверить баланс
+• х [сумма] (в ответ на сообщение) - Перевести хамяфки
+• х к [сумма] - Поставить на красное в рулетке
+• х ч [сумма] - Поставить на черное в рулетке  
+• х го - Запустить рулетку
+
+🛡️ Модерация (только владельцы чатов):
+• х отключить рекламу - Отключить удаление ссылок
+• х включить рекламу - Включить удаление ссылок
+
+ℹ️ Примечания:
+• Рулетка работает только в групповых чатах
+• Переводы работают только при ответе на сообщение
+• Модерация удаляет ссылки и рекламу от обычных пользователей
+• Владельцы и администраторы чатов освобождены от модерации`;
+
+  await bot.sendMessage(chatId, commandsText);
+}
 
 export { bot };

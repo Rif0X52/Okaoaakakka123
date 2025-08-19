@@ -87,6 +87,7 @@ export const chats = pgTable("chats", {
   chatType: text("chat_type").notNull(), // private, group, supergroup, channel
   isActive: boolean("is_active").default(true), // Whether bot is still in chat
   lastActivity: text("last_activity").notNull().default(sql`now()`), // Last message time
+  antiSpamEnabled: boolean("anti_spam_enabled").default(true), // Anti-spam moderation enabled
   createdAt: text("created_at").notNull().default(sql`now()`), // When chat was created
 });
 

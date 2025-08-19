@@ -63,6 +63,15 @@ Removed emojis/stickers from bot interface per user request.
   - Visual cooldown timer showing remaining time
   - Accessible via "Бонус" button in profile
   - Automatic balance updates and notifications
+- **Reaction System**: Enhanced reaction advertising with link requirements
+  - Type 1: Any reaction on message (requires link first)
+  - Type 2: Photo reaction (requires link first, then photo)
+  - Both types now follow same flow: link → additional content → pricing
+- **Anti-Spam Moderation**: Chat moderation system for link filtering
+  - Automatic deletion of links/advertisements in group chats
+  - Excludes chat owners and administrators from moderation
+  - Toggle system: "Х отключить рекламу" / "Х включить рекламу" (owner-only commands)
+  - Command list accessible via Profile → Additional → Commands
 - **Command Handling**: Structured bot command system with callback query support
 - **Data Synchronization**: Shared schema types between web app and bot users
 

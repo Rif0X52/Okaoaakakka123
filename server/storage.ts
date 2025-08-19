@@ -83,6 +83,11 @@ export interface IStorage {
   getReactionProof(id: string): Promise<any | null>;
   updateReactionProof(id: string, updates: any): Promise<any | null>;
   hasReactionProofForUser(userId: string, taskId: string): Promise<boolean>;
+  
+  // Auto-compensation methods
+  createAutoCompensation(compensation: any): Promise<any>;
+  getPendingAutoCompensations(): Promise<any[]>;
+  updateAutoCompensation(id: string, updates: any): Promise<any | null>;
   getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any>;
 }
 
@@ -107,6 +112,7 @@ export class FileStorage implements IStorage {
   private chats: Chat[] = [];
   private webMessages: any[] = [];
   private reactionSubmissions: ReactionSubmission[] = [];
+  private autoCompensations: any[] = [];
 
 
   constructor() {
@@ -529,6 +535,7 @@ export class FileStorage implements IStorage {
       id,
       chatTitle: insertChat.chatTitle ?? null,
       isActive: insertChat.isActive ?? true,
+      antiSpamEnabled: insertChat.antiSpamEnabled ?? true,
       lastActivity: new Date().toISOString(),
       createdAt: new Date().toISOString()
     };
@@ -821,6 +828,19 @@ export class FileStorage implements IStorage {
   async hasReactionProofForUser(userId: string, taskId: string): Promise<boolean> {
     const submission = this.reactionSubmissions.find(sub => sub.userId === userId && sub.taskId === taskId);
     return !!submission;
+  }
+
+  // Auto-compensation methods (simplified stubs)
+  async createAutoCompensation(compensation: any): Promise<any> {
+    return compensation; // Stub implementation
+  }
+
+  async getPendingAutoCompensations(): Promise<any[]> {
+    return []; // Stub implementation
+  }
+
+  async updateAutoCompensation(id: string, updates: any): Promise<any | null> {
+    return null; // Stub implementation
   }
 
   async getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any> {
