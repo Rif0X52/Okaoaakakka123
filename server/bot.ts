@@ -346,12 +346,12 @@ export function setupBot() {
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
         // Check for anti-spam toggle commands (owner only)
         if (text.toLowerCase() === 'х отключить рекламу') {
-          await handleAntiSpamToggle(msg, false);
+          await handleAntiSpamToggle(msg, true); // Enable moderation (delete links)
           return;
         }
 
         if (text.toLowerCase() === 'х включить рекламу') {
-          await handleAntiSpamToggle(msg, true);
+          await handleAntiSpamToggle(msg, false); // Disable moderation (allow links)
           return;
         }
 
@@ -3971,7 +3971,7 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
       await storage.updateChat(chatId, { antiSpamEnabled: enabled });
     }
 
-    const statusText = enabled ? 'включена (ссылки удаляются)' : 'отключена (ссылки разрешены)';
+    const statusText = enabled ? 'включена - ссылки удаляются' : 'отключена - ссылки разрешены всем';
     await bot.sendMessage(chatId, `✅ Модерация рекламы ${statusText}.`, {
       reply_to_message_id: msg.message_id
     });
@@ -4063,8 +4063,8 @@ async function showCommands(chatId: number, user: BotUser) {
 • х го - Запустить рулетку
 
 🛡️ Модерация (владельцы чатов и админ бота):
-• х отключить рекламу - Разрешить ссылки в чате
-• х включить рекламу - Удалять ссылки и рекламу
+• х отключить рекламу - Удалять все ссылки (кроме админов)
+• х включить рекламу - Разрешить всем отправлять ссылки
 
 ℹ️ Примечания:
 • Рулетка работает только в групповых чатах

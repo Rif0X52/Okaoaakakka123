@@ -70,7 +70,7 @@ Removed emojis/stickers from bot interface per user request.
 - **Anti-Spam Moderation**: Chat moderation system for link filtering
   - Automatic deletion of links/advertisements in group chats
   - Excludes chat owners, administrators, and bot admin from moderation
-  - Toggle system: "х отключить рекламу" (disable moderation, allow links) / "х включить рекламу" (enable moderation, delete links)
+  - Toggle system: "х отключить рекламу" (enable moderation, delete all links except admins) / "х включить рекламу" (disable moderation, allow everyone to send links)
   - Commands available to chat owners and bot admin (ID: 7799297944)
   - Command list accessible via Profile → Additional → Commands (excludes stickers)
 - **Command Handling**: Structured bot command system with callback query support
