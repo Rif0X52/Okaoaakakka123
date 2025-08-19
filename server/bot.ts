@@ -444,10 +444,6 @@ export function setupBot() {
           await handleAdSubscribersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_reaction_ad' || user.registrationStep === 'awaiting_reaction_link') {
           await handleReactionAdInput(Number(chatId), user, text);
-        } else if (user.registrationStep === 'awaiting_reaction_price') {
-          await handleReactionPriceInput(Number(chatId), user, text);
-        } else if (user.registrationStep === 'awaiting_reaction_count') {
-          await handleReactionCountInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_photo') {
           await handleReactionPhotoInput(Number(chatId), user, msg);
         } else if (user.registrationStep === 'awaiting_reaction_proof') {
@@ -562,10 +558,10 @@ export function setupBot() {
           await checkAdminRights(Number(chatId), user);
           break;
         case 'confirm_ad':
-          await confirmAdCreation(Number(chatId), user);
+          await confirmAdCreation(chatId, user);
           break;
         case 'confirm_post_view_ad':
-          await confirmPostViewAd(Number(chatId), user);
+          await confirmPostViewAd(chatId, user);
           break;
         case 'confirm_reaction_ad':
           await confirmReactionAd(chatId, user);
@@ -1376,7 +1372,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin notification: ${error}`);
@@ -1393,7 +1389,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new user: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin new user notification: ${error}`);
@@ -1411,7 +1407,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for account deletion: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin account deletion notification: ${error}`);
@@ -1429,7 +1425,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for nickname change: ${user.nickname} -> ${newNickname}`);
   } catch (error) {
     log(`Error sending admin nickname change notification: ${error}`);
@@ -1448,7 +1444,7 @@ Telegram ID: ${user.telegramId}
 Username: ${user.username ? '@' + user.username : 'Не указан'}
 Дата изменения: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for contact change: ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin contact change notification: ${error}`);
@@ -1464,7 +1460,7 @@ Telegram ID: ${telegramId}
 Ошибка: ${errorMessage}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin error notification sent: ${operation}`);
   } catch (error) {
     log(`Error sending admin error notification: ${error}`);
@@ -1480,7 +1476,7 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 Бонус: 15000 хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin referral bonus notification sent: ${referrer.nickname} -> ${newUser.nickname}`);
   } catch (error) {
     log(`Error sending admin referral bonus notification: ${error}`);
@@ -1887,13 +1883,6 @@ async function viewPost(chatId: number, user: BotUser, taskId: string) {
         isActive: newRemainingAmount > 0
       });
 
-      // Notify user about reward
-      await bot.sendMessage(chatId,
-        `✅ Пост просмотрен!\n\n` +
-        `Вы получили ${rewardAmount} хамяфек!\n\n` +
-        `Спасибо за участие!`
-      );
-
       // Notify task creator
       const taskCreator = await storage.getBotUser(task.creatorId);
       if (taskCreator) {
@@ -2005,7 +1994,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
+        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней после получения награды, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -2192,7 +2181,7 @@ https://t.me/my_channel/123`);
   const messageId = match[2];
 
   const nextStep = adInfo.reactionType === 1 ? 'awaiting_reaction_price' : 'awaiting_reaction_photo';
-  
+
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({
       ...adInfo,
@@ -2296,7 +2285,9 @@ async function handleReactionCountInput(chatId: number, user: BotUser, countText
   confirmationMessage += `Тип: ${adInfo.reactionType === 1 ? 'Любая реакция' : 'Реакция на фото'}\n`;
   if (adInfo.photoFileId) {
     confirmationMessage += `Фото: [Прикреплено]\n`;
-    await bot.sendPhoto(chatId, adInfo.photoFileId, { caption: 'Фото для задания' });
+    await bot.sendPhoto(chatId, adInfo.photoFileId, {
+      caption: 'Фото для задания'
+    });
   }
   confirmationMessage += `Цена за реакцию: ${price} хамяфков\n`;
   confirmationMessage += `Количество реакций: ${count}\n`;
@@ -2363,10 +2354,10 @@ async function confirmReactionAd(chatId: number, user: BotUser) {
     await bot.sendMessage(chatId,
       `✅ Задание на реакцию создано!\n\n` +
       `Тип: ${adInfo.reactionType === 1 ? 'Любая реакция' : 'Реакция на фото'}\n` +
-      `Цена за реакцию: ${adInfo.price} хамяфек\n` +
+      `Цена за реакцию: ${adInfo.price} хамяфков\n` +
       `Нужно реакций: ${adInfo.count}\n` +
-      `Списано с баланса: ${totalCost} хамяфек\n` +
-      `Ваш баланс: ${newBalance} хамяфек\n\n` +
+      `Списано с баланса: ${totalCost} хамяфков\n` +
+      `Ваш баланс: ${newBalance} хамяфков\n\n` +
       `Задание отправлено на проверку. Вы получите уведомление после одобрения.`
     );
 
@@ -2550,15 +2541,12 @@ async function reviewReactionProof(chatId: number, user: BotUser, proofId: strin
       return;
     }
 
-    let messageToUser = '';
-    let updatedProofStatus = '';
-    let awardedHamsters = 0;
+    // Update proof status
+    await storage.updateReactionProof(proofId, { status: action });
 
-    if (action === 'approve') {
-      updatedProofStatus = 'approved';
-      awardedHamsters = parseInt(task.pricePerReaction || '600');
-
+    if (action === 'approved') {
       // Award hamsters to the user who submitted the proof
+      const awardedHamsters = parseInt(task.pricePerReaction || '600');
       await storage.addHamsters(proof.userId, awardedHamsters);
 
       // Increment reactionsGot for the task
@@ -2568,28 +2556,45 @@ async function reviewReactionProof(chatId: number, user: BotUser, proofId: strin
       // Check if task is completed
       if (newReactionsGot >= parseInt(task.reactionsNeeded || '0')) {
         await storage.updateReactionTask(proof.taskId, { status: 'completed' });
-        messageToUser = `Задание "${task.title}" выполнено! Вы получили ${awardedHamsters} хамяфков.`;
-      } else {
-        messageToUser = `Ваш скриншот одобрен. Вы получили ${awardedHamsters} хамяфков.`;
       }
 
-      // Notify the user who submitted the proof
-      await bot.sendMessage(proof.userId, messageToUser);
+      // Notify user
+      const proofUser = await storage.getBotUser(proof.userId);
+      if (proofUser) {
+        await bot.sendMessage(proofUser.telegramId,
+          `✅ Ваше доказательство одобрено!\n\n` +
+          `Получено: ${awardedHamsters} хамяфков\n` +
+          `Спасибо за выполнение задания!`
+        );
+      }
 
-    } else if (action === 'reject') {
-      updatedProofStatus = 'rejected';
-      messageToUser = `Ваш скриншот отклонен. Пожалуйста, попробуйте снова с правильной реакцией.`;
-      await bot.sendMessage(proof.userId, messageToUser);
+      await bot.sendMessage(chatId, '✅ Доказательство одобрено! Пользователь получил ' + awardedHamsters + ' хамяфков.');
+
+      log(`Reaction proof approved: ${proofId} by task owner ${user.nickname}`);
+    } else if (action === 'rejected') {
+      // Notify user with appeal option
+      const appealText = `❌ Ваше доказательство отклонено владельцем задания.
+
+🔄 Вы можете подать апелляцию, если считаете, что задание выполнено правильно.
+
+При подаче апелляции ваше доказательство будет рассмотрено администратором.`;
+
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: '📝 Подать апелляцию', callback_data: `appeal_proof_${proofId}` }],
+          [{ text: '❌ Закрыть', callback_data: 'close_appeal' }]
+        ]
+      };
+
+      const proofUser = await storage.getBotUser(proof.userId);
+      if (proofUser) {
+        await bot.sendMessage(proofUser.telegramId, appealText, { reply_markup: keyboard });
+      }
+
+      await bot.sendMessage(chatId, '❌ Доказательство отклонено. Пользователь уведомлен.');
+
+      log(`Reaction proof rejected: ${proofId} by task owner ${user.nickname}`);
     }
-
-    // Update proof status
-    await storage.updateReactionProof(proofId, { status: updatedProofStatus });
-
-    await bot.sendMessage(chatId, `Доказательство ${action === 'approve' ? 'одобрено' : 'отклонено'}.`);
-
-    // Notify admin
-    await notifyAdminReactionProofReview(user, task, proof, action, awardedHamsters);
-
   } catch (error) {
     log(`Error reviewing reaction proof: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при проверке доказательства.');
@@ -2719,7 +2724,7 @@ async function notifyAdminAdCreated(user: BotUser, adInfo: any, title: string) {
 Цель подписчиков: ${adInfo.subscribers}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new ad: ${title} by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin ad notification: ${error}`);
@@ -2738,19 +2743,19 @@ async function notifyAdminPostViewAdCreated(user: BotUser, adInfo: any) {
 Общая сумма: ${adInfo.totalAmount} хамяфек
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for new post view ad by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin post view ad notification: ${error}`);
   }
 }
 
-async function notifyAdminReactionTaskForReview(user: BotUser, task: any, title: string) {
+async function notifyAdminReactionTaskForReview(user: BotUser, task: any, reactionType: number) {
   try {
     const adminMessage = `Новое задание на реакцию для проверки!
 
 Автор: ${user.nickname} (${user.telegramId})
-Тип: ${task.type === 1 ? 'Любая реакция' : 'Реакция на фото'}
+Тип: ${reactionType === 1 ? 'Любая реакция' : 'Реакция на фото'}
 Цена: ${task.pricePerReaction} хамяфков
 Нужно: ${task.reactionsNeeded} реакций
 Общая стоимость: ${task.totalCost} хамяфков
@@ -2764,7 +2769,7 @@ async function notifyAdminReactionTaskForReview(user: BotUser, task: any, title:
       ]
     };
 
-    await bot.sendMessage(ADMIN_ID, adminMessage, { reply_markup: keyboard });
+    await notifyAllAdmins(adminMessage, keyboard);
     log(`Admin notification sent for reaction task review by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin reaction task review notification: ${error}`);
@@ -2783,7 +2788,7 @@ async function notifyAdminReactionProofForReview(user: BotUser, taskId: string, 
 
 Отправьте /admin_menu для проверки доказательств`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for reaction proof review by ${user.nickname} for task ${taskId}`);
   } catch (error) {
     log(`Error sending admin reaction proof review notification: ${error}`);
@@ -2801,7 +2806,7 @@ async function notifyAdminReactionProofReview(adminUser: BotUser, task: any, pro
 Награждено: ${awardedHamsters} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for reaction proof review result: ${action} for user ${proof.userId} on task ${task.id}`);
   } catch (error) {
     log(`Error sending admin reaction proof review result notification: ${error}`);
@@ -2944,7 +2949,7 @@ async function notifyAdminPenalty(userNickname: string, taskTitle: string, penal
 Новый баланс: ${newBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for penalty: ${userNickname}`);
   } catch (error) {
     log(`Error sending admin penalty notification: ${error}`);
@@ -3110,7 +3115,7 @@ async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: n
 Баланс получателя: ${receiverBalance} хамяфков
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
   } catch (error) {
     log(`Error sending admin transfer notification: ${error}`);
@@ -3331,7 +3336,7 @@ async function notifyAdminRoulette(chatId: number, winningColor: string, winners
 
     adminMessage += `\nДата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for roulette in chat ${chatId}`);
   } catch (error) {
     log(`Error sending admin roulette notification: ${error}`);
@@ -3519,7 +3524,7 @@ async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount
 💰 Возвращено: ${refundAmount} хамяфков
 📅 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notification sent for task deletion: ${task.title} by ${user.nickname}`);
   } catch (error) {
     log(`Error sending admin task deletion notification: ${error}`);
@@ -3878,7 +3883,7 @@ async function notifyAdminAboutAppeal(user: BotUser, proofId: string) {
 
 Используйте /admin_menu для просмотра всех апелляций.`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    await notifyAllAdmins(adminMessage);
     log(`Admin notified about appeal: ${proofId} from user ${user.nickname}`);
   } catch (error) {
     log(`Error notifying admin about appeal: ${error}`);
@@ -3968,9 +3973,9 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
   try {
     // Check if user is bot admin (can manage any chat)
     const isBotAdmin = userId === '7799297944'; // Admin telegram ID
-    
+
     log(`Anti-spam toggle: User ${userId}, isBotAdmin: ${isBotAdmin}`);
-    
+
     if (!isBotAdmin) {
       // If not bot admin, check if user is chat owner
       try {
@@ -4025,7 +4030,7 @@ async function handleAntiSpamModeration(msg: any) {
   try {
     // Get chat settings
     const chat = await storage.getChat(chatId);
-    
+
     // If no chat record or anti-spam is disabled, skip moderation
     if (!chat || !chat.antiSpamEnabled) {
       return;
@@ -4062,13 +4067,13 @@ async function handleAntiSpamModeration(msg: any) {
           log(`Hidden inline link detected: ${entity.url}`);
           break;
         }
-        
+
         // Check for URL entities
         if (entity.type === 'url') {
           containsSpam = true;
           break;
         }
-        
+
         // Check for mention entities
         if (entity.type === 'mention') {
           containsSpam = true;
@@ -4080,7 +4085,7 @@ async function handleAntiSpamModeration(msg: any) {
     if (containsSpam) {
       // Delete the message
       await bot.deleteMessage(chatId, msg.message_id);
-      
+
       // Send warning message (will auto-delete after 10 seconds)
       try {
         const username = msg.from.username ? `@${msg.from.username}` : msg.from.first_name;
@@ -4143,7 +4148,7 @@ async function handleForwardedMessage(chatId: number, user: BotUser, msg: any) {
   }
 
   const adInfo = JSON.parse(user.password || '{}');
-  
+
   if (adInfo.type !== 'post_view') {
     return;
   }
@@ -4315,11 +4320,11 @@ async function handlePostViewsInput(chatId: number, user: BotUser, text: string)
 
 Канал: ${adInfo.title}
 Сообщение: [Сохранено]
-Цена за просмотр: ${price} хамяфков
-Количество просмотров: ${views}
-Общая стоимость: ${totalAmount} хамяфков
+Цена за просмотр: ${adInfo.price} хамяфков
+Количество просмотров: ${adInfo.views}
+Общая стоимость: ${adInfo.totalAmount} хамяфков
 
-Средства (${totalAmount} хамяфков) будут списаны с вашего баланса после подтверждения.`;
+Средства (${adInfo.totalAmount} хамяфков) будут списаны с вашего баланса после подтверждения.`;
 
   const keyboard = {
     inline_keyboard: [
@@ -4386,7 +4391,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, text: str
   });
 
   const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-  
+
   const confirmText = `Подтверждение рекламы
 
 ${typeText}: ${adInfo.title}
@@ -4425,7 +4430,7 @@ async function checkAdminRights(chatId: number, user: BotUser) {
 async function confirmAdCreation(chatId: number, user: BotUser) {
   try {
     const adInfo = JSON.parse(user.password || '{}');
-    
+
     if (!adInfo.type || !adInfo.link || !adInfo.subscribers || !adInfo.totalAmount) {
       await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
       await showAdvertiseMenu(chatId, user);
@@ -4491,7 +4496,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
 async function confirmPostViewAd(chatId: number, user: BotUser) {
   try {
     const adInfo = JSON.parse(user.password || '{}');
-    
+
     if (!adInfo.type || !adInfo.channelLink || !adInfo.views || !adInfo.totalAmount) {
       await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
       await showAdvertiseMenu(chatId, user);
