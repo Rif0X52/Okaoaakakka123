@@ -466,6 +466,8 @@ export function setupBot() {
           await handleClanSearchInput(Number(chatId), user, text);
         } else if (user.registrationStep && user.registrationStep.startsWith('setting_deputy_')) {
           await handleDeputyNicknameInput(Number(chatId), user, text);
+        } else if (user.registrationStep && user.registrationStep.startsWith('removing_member_')) {
+          await handleRemoveMemberNicknameInput(Number(chatId), user, text);
         }
       }
 
@@ -787,6 +789,16 @@ export function setupBot() {
             const deputyId = params[0];
             const clanId = params[1];
             await confirmSetDeputy(chatId, user, deputyId, clanId);
+          }
+          else if (data.startsWith('remove_member_')) {
+            const clanId = data.replace('remove_member_', '');
+            await startRemoveMember(chatId, user, clanId);
+          }
+          else if (data.startsWith('confirm_remove_member_')) {
+            const params = data.replace('confirm_remove_member_', '').split('_');
+            const memberId = params[0];
+            const clanId = params[1];
+            await confirmRemoveMember(chatId, user, memberId, clanId);
           }
 
 
@@ -4471,6 +4483,12 @@ async function showMyClan(chatId: number, user: BotUser) {
         callback_data: `clan_requests_${userClan.id}`
       }]);
 
+      // Удаление участника (владелец и заместитель)
+      buttons.push([{
+        text: 'Удалить участника',
+        callback_data: `remove_member_${userClan.id}`
+      }]);
+
       // Управление заместителем (только владелец)
       if (isOwner) {
         if (deputyUser) {
@@ -5398,6 +5416,198 @@ async function confirmSetDeputy(chatId: number, owner: BotUser, deputyId: string
   } catch (error) {
     log(`Error confirming set deputy: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при назначении заместителя.');
+  }
+}
+
+// Начать удаление участника
+async function startRemoveMember(chatId: number, admin: BotUser, clanId: string) {
+  try {
+    const clan = await storage.getClan(clanId);
+    if (!clan) {
+      await bot.sendMessage(chatId, 'Клан не найден.');
+      return;
+    }
+
+    const isAdmin = await storage.isUserClanAdmin(admin.id, clanId);
+    if (!isAdmin) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      return;
+    }
+
+    const members = await storage.getClanMembers(clanId);
+    if (members.length <= 1) {
+      await bot.sendMessage(chatId, 'В клане нет других участников для удаления.');
+      return;
+    }
+
+    // Показываем список участников и просим ввести никнейм
+    let membersText = `Удаление участника из клана\n\nУчастники клана:\n\n`;
+
+    for (const member of members) {
+      if (member.userId !== admin.id) { // Исключаем администратора
+        const memberUser = await storage.getBotUser(member.userId);
+        if (memberUser) {
+          // Не показываем владельца клана, если админ - заместитель
+          if (clan.ownerId === memberUser.id && admin.id !== clan.ownerId) {
+            continue;
+          }
+          membersText += `${memberUser.nickname}\n`;
+        }
+      }
+    }
+
+    membersText += `\nНапишите никнейм участника, которого хотите удалить из клана:`;
+
+    // Устанавливаем состояние ожидания ввода никнейма для удаления
+    await storage.updateBotUser(admin.id, {
+      registrationStep: `removing_member_${clanId}`
+    });
+
+    await bot.sendMessage(chatId, membersText);
+  } catch (error) {
+    log(`Error starting remove member: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка.');
+  }
+}
+
+// Обработать ввод никнейма для удаления участника
+async function handleRemoveMemberNicknameInput(chatId: number, admin: BotUser, nickname: string) {
+  try {
+    const registrationStep = admin.registrationStep;
+    if (!registrationStep || !registrationStep.startsWith('removing_member_')) {
+      return;
+    }
+
+    const clanId = registrationStep.replace('removing_member_', '');
+    
+    const clan = await storage.getClan(clanId);
+    if (!clan) {
+      await bot.sendMessage(chatId, 'Клан не найден.');
+      await storage.updateBotUser(admin.id, { registrationStep: 'none' });
+      return;
+    }
+
+    const isAdmin = await storage.isUserClanAdmin(admin.id, clanId);
+    if (!isAdmin) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      await storage.updateBotUser(admin.id, { registrationStep: 'none' });
+      return;
+    }
+
+    // Найти пользователя по никнейму
+    const memberUser = await storage.getBotUserByNickname(nickname);
+    if (!memberUser) {
+      await bot.sendMessage(chatId, `Пользователь с никнеймом "${nickname}" не найден. Попробуйте еще раз:`);
+      return;
+    }
+
+    // Проверить, что пользователь состоит в этом клане
+    const userClan = await storage.getUserClan(memberUser.id);
+    if (!userClan || userClan.id !== clanId) {
+      await bot.sendMessage(chatId, `Пользователь "${nickname}" не состоит в этом клане. Попробуйте еще раз:`);
+      return;
+    }
+
+    // Проверить, что это не сам администратор
+    if (memberUser.id === admin.id) {
+      await bot.sendMessage(chatId, 'Вы не можете удалить себя из клана. Попробуйте еще раз:');
+      return;
+    }
+
+    // Заместитель не может удалить владельца
+    if (clan.ownerId === memberUser.id && admin.id !== clan.ownerId) {
+      await bot.sendMessage(chatId, 'Заместитель не может удалить владельца клана. Попробуйте еще раз:');
+      return;
+    }
+
+    // Подтверждение удаления
+    const confirmText = `Подтверждение удаления участника\n\n` +
+      `Участник: ${memberUser.nickname}\n` +
+      `Клан: ${clan.name}\n\n` +
+      `Вы уверены, что хотите удалить этого участника из клана?`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: 'Да, удалить', callback_data: `confirm_remove_member_${memberUser.id}_${clanId}` },
+          { text: 'Отменить', callback_data: 'my_clan' }
+        ]
+      ]
+    };
+
+    // Сбросить состояние
+    await storage.updateBotUser(admin.id, { registrationStep: 'none' });
+
+    await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
+
+    log(`Remove member confirmation requested: ${memberUser.nickname} from clan ${clan.name} by ${admin.nickname}`);
+  } catch (error) {
+    log(`Error handling remove member nickname input: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при удалении участника.');
+    await storage.updateBotUser(admin.id, { registrationStep: 'none' });
+  }
+}
+
+// Подтвердить удаление участника
+async function confirmRemoveMember(chatId: number, admin: BotUser, memberId: string, clanId: string) {
+  try {
+    const clan = await storage.getClan(clanId);
+    if (!clan) {
+      await bot.sendMessage(chatId, 'Клан не найден.');
+      return;
+    }
+
+    const isAdmin = await storage.isUserClanAdmin(admin.id, clanId);
+    if (!isAdmin) {
+      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
+      return;
+    }
+
+    const memberUser = await storage.getBotUser(memberId);
+    if (!memberUser) {
+      await bot.sendMessage(chatId, 'Участник не найден.');
+      return;
+    }
+
+    // Проверяем, что участник в клане
+    const userClan = await storage.getUserClan(memberId);
+    if (!userClan || userClan.id !== clanId) {
+      await bot.sendMessage(chatId, 'Участник не состоит в этом клане.');
+      return;
+    }
+
+    // Заместитель не может удалить владельца
+    if (clan.ownerId === memberId && admin.id !== clan.ownerId) {
+      await bot.sendMessage(chatId, 'Заместитель не может удалить владельца клана.');
+      return;
+    }
+
+    // Если удаляем заместителя, сбрасываем его статус
+    if (clan.deputyId === memberId) {
+      await storage.setClanDeputy(clanId, null);
+    }
+
+    // Удаляем участника из клана
+    await storage.removeClanMember(memberId);
+
+    await bot.sendMessage(chatId, 
+      `${memberUser.nickname} удален из клана "${clan.name}".\n\n` +
+      `Удалил: ${admin.nickname}`
+    );
+
+    // Уведомляем удаленного участника
+    await bot.sendMessage(memberUser.telegramId, 
+      `Вы исключены из клана "${clan.name}".\n\n` +
+      `Исключил: ${admin.nickname}`
+    );
+
+    // Обновляем информацию о клане
+    setTimeout(() => showMyClan(chatId, admin), 1000);
+
+    log(`${memberUser.nickname} removed from clan ${clan.name} by ${admin.nickname}`);
+  } catch (error) {
+    log(`Error confirming remove member: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при удалении участника.');
   }
 }
 
