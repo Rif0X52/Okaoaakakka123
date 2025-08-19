@@ -4100,8 +4100,34 @@ async function handleChannelAdInput(chatId: number, user: BotUser, text: string)
 }
 
 async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handleChatAdInput called');
+  // Validate chat link format
+  if (!isValidTelegramLink(text)) {
+    await bot.sendMessage(chatId, `Неверный формат ссылки!
+
+Отправьте ссылку на ваш чат в формате:
+• @chat_name
+• https://t.me/chat_name
+
+Пример: @my_chat`);
+    return;
+  }
+
+  const title = extractTitleFromLink(text);
+  const adInfo = JSON.parse(user.password || '{}');
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      type: 'chat',
+      link: text,
+      title: title
+    }),
+    registrationStep: 'awaiting_ad_price'
+  });
+
+  await bot.sendMessage(chatId, `Чат принят: ${title}
+
+Теперь укажите цену за подписчика (от 600 до 2000 хамяфков):`);
 }
 
 async function handlePostViewInput(chatId: number, user: BotUser, text: string) {
@@ -4120,13 +4146,79 @@ async function handlePostViewsInput(chatId: number, user: BotUser, text: string)
 }
 
 async function handleAdPriceInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handleAdPriceInput called');
+  const price = parseInt(text);
+
+  if (isNaN(price) || price < 600 || price > 2000) {
+    await bot.sendMessage(chatId, 'Неверная цена! Укажите цену от 600 до 2000 хамяфков за подписчика.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      price: price
+    }),
+    registrationStep: 'awaiting_ad_subscribers'
+  });
+
+  await bot.sendMessage(chatId, `Цена установлена: ${price} хамяфков за подписчика.
+
+Сколько подписчиков вам нужно? (минимум 1):`);
 }
 
 async function handleAdSubscribersInput(chatId: number, user: BotUser, text: string) {
-  // Stub implementation
-  log('handleAdSubscribersInput called');
+  const subscribers = parseInt(text);
+
+  if (isNaN(subscribers) || subscribers < 1) {
+    await bot.sendMessage(chatId, 'Неверное количество подписчиков! Укажите число больше 0.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  const price = adInfo.price || 600;
+  const totalAmount = subscribers * price;
+  const userBalance = parseInt(user.hamsters || '0');
+
+  if (totalAmount > userBalance) {
+    await bot.sendMessage(chatId, 
+      `Недостаточно средств!\n\n` +
+      `Требуется: ${totalAmount} хамяфков\n` +
+      `Ваш баланс: ${userBalance} хамяфков\n` +
+      `Не хватает: ${totalAmount - userBalance} хамяфков`
+    );
+    return;
+  }
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      subscribers: subscribers,
+      totalAmount: totalAmount
+    }),
+    registrationStep: 'awaiting_ad_confirmation'
+  });
+
+  const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+  
+  const confirmText = `Подтверждение рекламы
+
+${typeText}: ${adInfo.title}
+Ссылка: ${adInfo.link}
+Цена за подписчика: ${price} хамяфков
+Количество подписчиков: ${subscribers}
+Общая стоимость: ${totalAmount} хамяфков
+
+Средства (${totalAmount} хамяфков) будут списаны с вашего баланса после подтверждения.`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: 'Подтвердить и создать рекламу', callback_data: 'confirm_ad' }],
+      [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
 }
 
 async function confirmPassword(chatId: number, user: BotUser) {
@@ -4145,8 +4237,69 @@ async function checkAdminRights(chatId: number, user: BotUser) {
 }
 
 async function confirmAdCreation(chatId: number, user: BotUser) {
-  // Stub implementation
-  log('confirmAdCreation called');
+  try {
+    const adInfo = JSON.parse(user.password || '{}');
+    
+    if (!adInfo.type || !adInfo.link || !adInfo.subscribers || !adInfo.totalAmount) {
+      await bot.sendMessage(chatId, 'Ошибка данных рекламы. Попробуйте еще раз.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    const userBalance = parseInt(user.hamsters || '0');
+    const totalAmount = parseInt(adInfo.totalAmount);
+
+    if (totalAmount > userBalance) {
+      await bot.sendMessage(chatId, 'Недостаточно средств для создания рекламы.');
+      await showAdvertiseMenu(chatId, user);
+      return;
+    }
+
+    // Deduct cost from user balance
+    await storage.addHamsters(user.id, -totalAmount);
+
+    // Create the ad task
+    const newTask = await storage.createAdTask({
+      creatorId: user.id,
+      type: adInfo.type,
+      title: adInfo.title || adInfo.link,
+      link: adInfo.link,
+      rewardPerSubscriber: adInfo.price.toString(),
+      subscribersNeeded: adInfo.subscribers.toString(),
+      subscribersGot: '0',
+      remainingAmount: adInfo.totalAmount.toString(),
+      isActive: true,
+      createdAt: new Date().toISOString()
+    });
+
+    // Reset user state
+    await storage.updateBotUser(user.id, {
+      password: '',
+      registrationStep: 'none'
+    });
+
+    const newBalance = userBalance - totalAmount;
+    const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
+
+    await bot.sendMessage(chatId, 
+      `✅ Реклама ${typeText}а создана!\n\n` +
+      `${typeText}: ${adInfo.title}\n` +
+      `Цена за подписчика: ${adInfo.price} хамяфков\n` +
+      `Нужно подписчиков: ${adInfo.subscribers}\n` +
+      `Списано с баланса: ${totalAmount} хамяфков\n` +
+      `Ваш баланс: ${newBalance} хамяфков\n\n` +
+      `Задание активно и доступно другим пользователям!`
+    );
+
+    // Notify admin about new ad
+    await notifyAdminAdCreated(user, adInfo, adInfo.title);
+
+    await showAdvertiseMenu(chatId, user);
+  } catch (error: any) {
+    log(`Error confirming ad creation: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
+    await showAdvertiseMenu(chatId, user);
+  }
 }
 
 async function confirmPostViewAd(chatId: number, user: BotUser) {
