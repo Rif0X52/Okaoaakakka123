@@ -407,6 +407,12 @@ export function setupBot() {
           return;
         }
 
+        // Check for admin list command (х кто админ)
+        if (text.toLowerCase() === 'х кто админ') {
+          await handleShowAdmins(msg);
+          return;
+        }
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -3868,6 +3874,69 @@ async function handleAppointAdmin(msg: any) {
   }
 }
 
+async function handleShowAdmins(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+
+    // Get Telegram chat admins
+    let telegramAdmins: any[] = [];
+    try {
+      const chatAdmins = await bot.getChatAdministrators(chatId);
+      telegramAdmins = chatAdmins.filter(admin => !admin.user.is_bot);
+    } catch (error) {
+      log(`Error getting Telegram admins: ${error}`);
+    }
+
+    // Get bot-appointed admins
+    const botAdmins = await storage.getAllChatAdmins(chatId);
+
+    let adminText = 'Администраторы чата:\n\n';
+
+    // Show Telegram admins
+    if (telegramAdmins.length > 0) {
+      adminText += '👑 Telegram администраторы:\n';
+      for (const admin of telegramAdmins) {
+        const user = admin.user;
+        const status = admin.status === 'creator' ? '(Создатель)' : '(Админ)';
+        const displayName = user.username ? `@${user.username}` : user.first_name;
+        adminText += `• ${displayName} ${status}\n`;
+      }
+      adminText += '\n';
+    }
+
+    // Show bot-appointed admins
+    if (botAdmins.length > 0) {
+      adminText += '🤖 Назначенные ботом:\n';
+      for (const admin of botAdmins) {
+        try {
+          const chatMember = await bot.getChatMember(chatId, parseInt(admin.userId));
+          const user = chatMember.user;
+          const displayName = user.username ? `@${user.username}` : user.first_name;
+          adminText += `• ${displayName}\n`;
+        } catch (error) {
+          // If we can't get user info, try to get from bot users
+          const botUser = await storage.getBotUserByTelegramId(admin.userId);
+          const displayName = botUser?.nickname || 'Неизвестный пользователь';
+          adminText += `• ${displayName}\n`;
+        }
+      }
+    } else if (telegramAdmins.length === 0) {
+      adminText += 'В чате нет администраторов.';
+    }
+
+    await bot.sendMessage(chatId, adminText, {
+      reply_to_message_id: msg.message_id
+    });
+
+    log(`Admin list shown in chat ${chatId}`);
+  } catch (error: any) {
+    log(`Error showing admins: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при получении списка администраторов.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 async function checkModeratorRights(chatId: string, userId: string): Promise<boolean> {
   try {
     // Check if user is Telegram chat admin/owner
@@ -4517,6 +4586,7 @@ async function showCommands(chatId: number, user: BotUser) {
 • х включить рекламу - Разрешить всем отправлять ссылки
 • х мут [время] [причина] (в ответ) - Заглушить пользователя
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
+• х кто админ - Показать список администраторов чата
 
 ℹ️ Примечания:
 • Рулетка работает только в групповых чатах

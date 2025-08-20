@@ -230,7 +230,36 @@ export const insertChatAdminSchema = createInsertSchema(chatAdmins).omit({
   id: true,
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;</old_str>
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type User = typeof users.$inferSelect;
+export type BotUser = typeof botUsers.$inferSelect;
+export type InsertBotUser = z.infer<typeof insertBotUserSchema>;
+export type AdTask = typeof adTasks.$inferSelect;
+export type InsertAdTask = z.infer<typeof insertAdTaskSchema>;
+export type AdSubscription = typeof adSubscriptions.$inferSelect;
+export type InsertAdSubscription = z.infer<typeof insertAdSubscriptionSchema>;
+export type PenaltyCheck = typeof penaltyChecks.$inferSelect;
+export type InsertPenaltyCheck = z.infer<typeof insertPenaltyCheckSchema>;
+export type Message = typeof messages.$inferSelect;
+export type InsertMessage = z.infer<typeof insertMessageSchema>;
+export type Chat = typeof chats.$inferSelect;
+export type InsertChat = z.infer<typeof insertChatSchema>;
+export type WebMessage = typeof webMessages.$inferSelect;
+export type InsertWebMessage = z.infer<typeof insertWebMessageSchema>;
+export type ReactionSubmission = typeof reactionSubmissions.$inferSelect;
+export type InsertReactionSubmission = z.infer<typeof insertReactionSubmissionSchema>;
+export type Clan = typeof clans.$inferSelect;
+export type InsertClan = z.infer<typeof insertClanSchema>;
+export type ClanMembership = typeof clanMemberships.$inferSelect;
+export type InsertClanMembership = z.infer<typeof insertClanMembershipSchema>;
+export type ClanBonus = typeof clanBonuses.$inferSelect;
+export type InsertClanBonus = z.infer<typeof insertClanBonusSchema>;
+export type ClanJoinRequest = typeof clanJoinRequests.$inferSelect;
+export type InsertClanJoinRequest = z.infer<typeof insertClanJoinRequestSchema>;
+export type ChatMute = typeof chatMutes.$inferSelect;
+export type InsertChatMute = z.infer<typeof insertChatMuteSchema>;
+export type ChatAdmin = typeof chatAdmins.$inferSelect;
+export type InsertChatAdmin = z.infer<typeof insertChatAdminSchema>;</old_str>
 export type User = typeof users.$inferSelect;
 export type BotUser = typeof botUsers.$inferSelect;
 export type InsertBotUser = z.infer<typeof insertBotUserSchema>;

@@ -118,6 +118,7 @@ export interface IStorage {
   getChatAdmin(chatId: string, userId: string): Promise<any | null>;
   removeChatAdmin(chatId: string, userId: string): Promise<any | null>;
   isChatAdmin(chatId: string, userId: string): Promise<boolean>;
+  getAllChatAdmins(chatId: string): Promise<any[]>;
 }
 
 export class FileStorage implements IStorage {
@@ -1249,6 +1250,13 @@ export class FileStorage implements IStorage {
   async isChatAdmin(chatId: string, userId: string): Promise<boolean> {
     const admin = await this.getChatAdmin(chatId, userId);
     return !!admin;
+  }
+
+  async getAllChatAdmins(chatId: string): Promise<any[]> {
+    // Simulate getting all chat admins
+    return this.clanBonuses.filter(
+      a => a.tableName === 'chat_admins' && a.chat_id === chatId
+    );
   }
 }
 
