@@ -431,6 +431,18 @@ export function setupBot() {
           return;
         }
 
+        // Check for ban command (х бан)
+        if (msg.reply_to_message && text.toLowerCase() === 'х бан') {
+          await handleBanCommand(msg);
+          return;
+        }
+
+        // Check for unban command (х розбан)
+        if (msg.reply_to_message && text.toLowerCase() === 'х розбан') {
+          await handleUnbanCommand(msg);
+          return;
+        }
+
         // Check for hide creator command (х скрыть создателя)
         if (text.toLowerCase() === 'х скрыть создателя') {
           await handleHideCreator(msg);
@@ -4674,6 +4686,110 @@ async function handleFakeCreator(msg: any) {
   }
 }
 
+async function handleBanCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const moderatorId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!moderatorId || !targetUserId || moderatorId === targetUserId) {
+      return;
+    }
+
+    // Check if moderator has rights
+    const hasRights = await checkModeratorRights(chatId, moderatorId);
+    if (!hasRights) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Ban user from chat
+    try {
+      await bot.banChatMember(chatId, parseInt(targetUserId));
+      log(`User ${targetUserId} banned from chat ${chatId} by ${moderatorId}`);
+    } catch (error) {
+      log(`Could not ban user ${targetUserId}: ${error}`);
+      await bot.sendMessage(chatId, 'Ошибка при бане пользователя. Проверьте права бота.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} заблокирован в чате\n` +
+      `Модератор: ${moderatorName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} banned in chat ${chatId} by ${moderatorId}`);
+  } catch (error: any) {
+    log(`Error handling ban command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды бана.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleUnbanCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const moderatorId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!moderatorId || !targetUserId || moderatorId === targetUserId) {
+      return;
+    }
+
+    // Check if moderator has rights
+    const hasRights = await checkModeratorRights(chatId, moderatorId);
+    if (!hasRights) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Unban user from chat
+    try {
+      await bot.unbanChatMember(chatId, parseInt(targetUserId));
+      log(`User ${targetUserId} unbanned from chat ${chatId} by ${moderatorId}`);
+    } catch (error) {
+      log(`Could not unban user ${targetUserId}: ${error}`);
+      await bot.sendMessage(chatId, 'Ошибка при разбане пользователя. Проверьте права бота или пользователь не был забанен.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} разблокирован в чате\n` +
+      `Модератор: ${moderatorName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} unbanned in chat ${chatId} by ${moderatorId}`);
+  } catch (error: any) {
+    log(`Error handling unban command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды разбана.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 // Anti-spam moderation functions
 async function handleAntiSpamToggle(msg: any, enabled: boolean) {
   const chatId = msg.chat.id.toString();
@@ -4841,6 +4957,8 @@ async function showCommands(chatId: number, user: BotUser) {
 • х отключить рекламу - Удалять все ссылки (кроме админов)
 • х включить рекламу - Разрешить всем отправлять ссылки
 • х мут [время] [причина] (в ответ) - Заглушить пользователя
+• х бан (в ответ) - Заблокировать пользователя в чате
+• х розбан (в ответ) - Разблокировать пользователя в чате
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
 • х снять админа (в ответ) - Снять администратора (только владелец)
 • х кто админ - Показать список администраторов чата
@@ -4856,6 +4974,7 @@ async function showCommands(chatId: number, user: BotUser) {
 • Модерация удаляет ссылки и рекламу от обычных пользователей
 • Владельцы, администраторы чатов и админ бота освобождены от модерации
 • Мут блокирует все сообщения пользователя кроме команд с "х"
+• Бан полностью исключает пользователя из чата
 • Примеры времени для мута: "30 минут", "2 часа", "1 день", "1 неделя"`;
 
   await bot.sendMessage(chatId, commandsText);
