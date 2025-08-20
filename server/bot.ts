@@ -3850,7 +3850,8 @@ async function handleAppointAdmin(msg: any) {
     const ownerName = ownerUser?.nickname || msg.from?.first_name || 'Владелец';
 
     await bot.sendMessage(chatId, 
-      `${targetUsername} назначен администратором чата\n` +
+      `${targetUsername} назначен администратором бота в этом чате\n` +
+      `Теперь может использовать команды модерации (мут)\n` +
       `Назначил: ${ownerName}`, 
       {
         reply_to_message_id: msg.message_id
@@ -3870,35 +3871,30 @@ async function handleShowAdmins(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
 
-    // Get Telegram chat admins
-    let telegramAdmins: any[] = [];
+    // Получаем создателя чата из Telegram
+    let chatCreator: any = null;
     try {
       const chatAdmins = await bot.getChatAdministrators(chatId);
-      telegramAdmins = chatAdmins.filter(admin => !admin.user.is_bot);
+      chatCreator = chatAdmins.find(admin => admin.status === 'creator' && !admin.user.is_bot);
     } catch (error) {
-      log(`Error getting Telegram admins: ${error}`);
+      log(`Error getting chat creator: ${error}`);
     }
 
-    // Get bot-appointed admins
+    // Получаем админов, назначенных ботом
     const botAdmins = await storage.getAllChatAdmins(chatId);
 
     let adminText = 'Администраторы чата:\n\n';
 
-    // Show Telegram admins
-    if (telegramAdmins.length > 0) {
-      adminText += '👑 Telegram администраторы:\n';
-      for (const admin of telegramAdmins) {
-        const user = admin.user;
-        const status = admin.status === 'creator' ? '(Создатель)' : '(Админ)';
-        const displayName = user.username ? `@${user.username}` : user.first_name;
-        adminText += `• ${displayName} ${status}\n`;
-      }
-      adminText += '\n';
+    // Показываем создателя
+    if (chatCreator) {
+      const user = chatCreator.user;
+      const displayName = user.username ? `@${user.username}` : user.first_name;
+      adminText += `👑 Создатель: ${displayName}\n\n`;
     }
 
-    // Show bot-appointed admins
+    // Показываем админов, назначенных ботом
     if (botAdmins.length > 0) {
-      adminText += '🤖 Назначенные ботом:\n';
+      adminText += '🤖 Админы (назначены ботом):\n';
       for (const admin of botAdmins) {
         try {
           const chatMember = await bot.getChatMember(chatId, parseInt(admin.userId));
@@ -3906,14 +3902,14 @@ async function handleShowAdmins(msg: any) {
           const displayName = user.username ? `@${user.username}` : user.first_name;
           adminText += `• ${displayName}\n`;
         } catch (error) {
-          // If we can't get user info, try to get from bot users
+          // Если не удается получить информацию из Telegram, берем из наших пользователей
           const botUser = await storage.getBotUserByTelegramId(admin.userId);
           const displayName = botUser?.nickname || 'Неизвестный пользователь';
           adminText += `• ${displayName}\n`;
         }
       }
-    } else if (telegramAdmins.length === 0) {
-      adminText += 'В чате нет администраторов.';
+    } else {
+      adminText += '🤖 Админов, назначенных ботом, нет.';
     }
 
     await bot.sendMessage(chatId, adminText, {
@@ -3931,13 +3927,13 @@ async function handleShowAdmins(msg: any) {
 
 async function checkModeratorRights(chatId: string, userId: string): Promise<boolean> {
   try {
-    // Check if user is Telegram chat admin/owner
+    // Сначала проверяем, является ли пользователь владельцем чата в Telegram
     const chatMember = await bot.getChatMember(chatId, parseInt(userId));
-    if (chatMember.status === 'creator' || chatMember.status === 'administrator') {
+    if (chatMember.status === 'creator') {
       return true;
     }
 
-    // Check if user is appointed admin in our system
+    // Проверяем, назначен ли пользователь админом через нашего бота
     const isAppointedAdmin = await storage.isChatAdmin(chatId, userId);
     return isAppointedAdmin;
   } catch (error) {

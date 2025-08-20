@@ -1298,11 +1298,6 @@ export class FileStorage implements IStorage {
       return null;
     }
   }
-    // Simulate getting all chat admins
-    return this.clanBonuses.filter(
-      a => a.tableName === 'chat_admins' && a.chat_id === chatId
-    );
-  }
 }
 
 export const storage = new FileStorage();
