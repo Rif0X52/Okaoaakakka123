@@ -431,6 +431,24 @@ export function setupBot() {
           return;
         }
 
+        // Check for hide creator command (х скрыть создателя)
+        if (text.toLowerCase() === 'х скрыть создателя') {
+          await handleHideCreator(msg);
+          return;
+        }
+
+        // Check for show creator command (х показать создателя)
+        if (text.toLowerCase() === 'х показать создателя') {
+          await handleShowCreator(msg);
+          return;
+        }
+
+        // Check for fake creator command (х фейк создатель)
+        if (msg.reply_to_message && text.toLowerCase().match(/^х\s+фейк\s+создатель$/)) {
+          await handleFakeCreator(msg);
+          return;
+        }
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -3904,6 +3922,9 @@ async function handleShowAdmins(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
 
+    // Получаем настройки чата
+    const chatSettings = await storage.getChatSettings(chatId);
+
     // Получаем создателя чата из Telegram
     let chatCreator: any = null;
     try {
@@ -3918,8 +3939,22 @@ async function handleShowAdmins(msg: any) {
 
     let adminText = 'Администраторы чата:\n\n';
 
-    // Показываем создателя
-    if (chatCreator) {
+    // Показываем создателя или фейкового создателя
+    if (chatSettings?.fakeCreatorId) {
+      // Показываем фейкового создателя
+      try {
+        const chatMember = await bot.getChatMember(chatId, parseInt(chatSettings.fakeCreatorId));
+        const user = chatMember.user;
+        const displayName = user.username ? `@${user.username}` : user.first_name;
+        adminText += `Создатель: ${displayName}\n\n`;
+      } catch (error) {
+        // Если не удается получить информацию из Telegram, берем из наших пользователей
+        const botUser = await storage.getBotUserByTelegramId(chatSettings.fakeCreatorId);
+        const displayName = botUser?.nickname || 'Неизвестный пользователь';
+        adminText += `Создатель: ${displayName}\n\n`;
+      }
+    } else if (chatCreator && !chatSettings?.creatorHidden) {
+      // Показываем настоящего создателя, если он не скрыт
       const user = chatCreator.user;
       const displayName = user.username ? `@${user.username}` : user.first_name;
       adminText += `Создатель: ${displayName}\n\n`;
@@ -4527,6 +4562,118 @@ setInterval(checkAutoCompensations, 60 * 60 * 1000); // Check every hour
 // Start penalty checking (run every 3 seconds)
 setInterval(checkPendingPenalties, 3 * 1000); // Check every 3 seconds
 
+// Creator management functions
+async function handleHideCreator(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const userId = msg.from?.id.toString();
+
+    if (!userId) return;
+
+    // Check if user is chat owner
+    const isOwner = await checkChatOwner(chatId, userId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может скрыть создателя!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Update chat settings to hide creator
+    await storage.updateChatSettings(chatId, { creatorHidden: true, fakeCreatorId: null });
+
+    await bot.sendMessage(chatId, 'Создатель скрыт и не будет отображаться в списке администраторов.', {
+      reply_to_message_id: msg.message_id
+    });
+
+    log(`Creator hidden in chat ${chatId} by ${userId}`);
+  } catch (error: any) {
+    log(`Error hiding creator: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при скрытии создателя.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleShowCreator(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const userId = msg.from?.id.toString();
+
+    if (!userId) return;
+
+    // Check if user is chat owner
+    const isOwner = await checkChatOwner(chatId, userId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может показать создателя!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Update chat settings to show creator
+    await storage.updateChatSettings(chatId, { creatorHidden: false, fakeCreatorId: null });
+
+    await bot.sendMessage(chatId, 'Создатель теперь отображается в списке администраторов.', {
+      reply_to_message_id: msg.message_id
+    });
+
+    log(`Creator shown in chat ${chatId} by ${userId}`);
+  } catch (error: any) {
+    log(`Error showing creator: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при отображении создателя.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleFakeCreator(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!ownerId || !targetUserId || ownerId === targetUserId) {
+      return;
+    }
+
+    // Check if user is chat owner
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может назначить фейкового создателя!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Update chat settings to set fake creator
+    await storage.updateChatSettings(chatId, { 
+      creatorHidden: false, 
+      fakeCreatorId: targetUserId 
+    });
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const ownerUser = await storage.getBotUserByTelegramId(ownerId);
+    const ownerName = ownerUser?.nickname || msg.from?.first_name || 'Владелец';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} назначен фейковым создателем чата\n` +
+      `Теперь будет отображаться как создатель в команде "х кто админ"\n` +
+      `Назначил: ${ownerName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`Fake creator set: ${targetUserId} in chat ${chatId} by ${ownerId}`);
+  } catch (error: any) {
+    log(`Error setting fake creator: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при назначении фейкового создателя.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 // Anti-spam moderation functions
 async function handleAntiSpamToggle(msg: any, enabled: boolean) {
   const chatId = msg.chat.id.toString();
@@ -4695,7 +4842,13 @@ async function showCommands(chatId: number, user: BotUser) {
 • х включить рекламу - Разрешить всем отправлять ссылки
 • х мут [время] [причина] (в ответ) - Заглушить пользователя
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
+• х снять админа (в ответ) - Снять администратора (только владелец)
 • х кто админ - Показать список администраторов чата
+
+👑 Управление создателем (только владелец):
+• х скрыть создателя - Скрыть создателя из списка админов
+• х показать создателя - Показать создателя в списке админов
+• х фейк создатель (в ответ) - Назначить пользователя фейковым создателем
 
 ℹ️ Примечания:
 • Рулетка работает только в групповых чатах

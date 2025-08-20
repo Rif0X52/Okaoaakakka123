@@ -55,6 +55,10 @@ export interface IStorage {
   getChats(): Promise<Chat[]>;
   getChat(telegramChatId: string): Promise<Chat | null>;
   updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null>;
+  
+  // Chat settings methods
+  getChatSettings(chatId: string): Promise<any | null>;
+  updateChatSettings(chatId: string, settings: any): Promise<any | null>;
 
   // Web message methods
   createWebMessage(webMessage: InsertWebMessage): Promise<WebMessage>;
@@ -149,6 +153,7 @@ export class FileStorage implements IStorage {
   clanMemberships: any[] = [];
   clanBonuses: any[] = [];
   clanJoinRequests: any[] = [];
+  chatSettings: any[] = [];
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -187,6 +192,7 @@ export class FileStorage implements IStorage {
     this.clanMemberships = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_memberships.json'), []);
     this.clanBonuses = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_bonuses.json'), []);
     this.clanJoinRequests = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_join_requests.json'), []);
+    this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -1296,6 +1302,39 @@ export class FileStorage implements IStorage {
       return removedAdmin;
     } catch (error) {
       return null;
+    }
+  }
+
+  // Chat settings methods
+  async getChatSettings(chatId: string): Promise<any | null> {
+    return this.chatSettings.find(settings => settings.chatId === chatId) || null;
+  }
+
+  async updateChatSettings(chatId: string, updates: any): Promise<any | null> {
+    let settingsIndex = this.chatSettings.findIndex(settings => settings.chatId === chatId);
+    
+    if (settingsIndex === -1) {
+      // Create new settings if not exists
+      const newSettings = {
+        id: randomUUID(),
+        chatId: chatId,
+        creatorHidden: false,
+        fakeCreatorId: null,
+        ...updates,
+        updatedAt: new Date().toISOString()
+      };
+      this.chatSettings.push(newSettings);
+      await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
+      return newSettings;
+    } else {
+      // Update existing settings
+      this.chatSettings[settingsIndex] = {
+        ...this.chatSettings[settingsIndex],
+        ...updates,
+        updatedAt: new Date().toISOString()
+      };
+      await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
+      return this.chatSettings[settingsIndex];
     }
   }
 }
