@@ -1230,32 +1230,6 @@ export class FileStorage implements IStorage {
     } catch (error) {
       return [];
     }
-  }ive === true
-    );
-    return mute || null;
-  }
-
-  async deactivateMute(muteId: string): Promise<any | null> {
-    const muteIndex = this.autoCompensations.findIndex(
-      m => m.tableName === 'chat_mutes' && m.id === muteId
-    );
-
-    if (muteIndex === -1) {
-      return null;
-    }
-
-    this.autoCompensations[muteIndex].is_active = false;
-    // In a real implementation, this would update the file.
-    
-    return this.autoCompensations[muteIndex];
-  }
-
-  async getExpiredMutes(): Promise<any[]> {
-    const now = new Date();
-    // Simulate filtering expired mutes
-    return this.autoCompensations.filter(m => 
-      m.tableName === 'chat_mutes' && m.is_active && new Date(m.mute_until) <= now
-    );
   }
 
   // Chat admin functions
@@ -1296,39 +1270,34 @@ export class FileStorage implements IStorage {
   async isChatAdmin(chatId: string, userId: string): Promise<boolean> {
     const chatAdmins = await this.getAllChatAdmins(chatId);
     return chatAdmins.some(admin => admin.userId === userId);
-  }Bonuses); // Trigger save
-
-    return admin;
   }
 
   async getChatAdmin(chatId: string, userId: string): Promise<any | null> {
-    // Simulate searching for a chat admin.
-    const admin = this.clanBonuses.find(
-      a => a.tableName === 'chat_admins' && a.chat_id === chatId && a.user_id === userId
-    );
-    return admin || null;
+    const chatAdmins = await this.getAllChatAdmins(chatId);
+    return chatAdmins.find(admin => admin.userId === userId) || null;
   }
 
   async removeChatAdmin(chatId: string, userId: string): Promise<any | null> {
-    const adminIndex = this.clanBonuses.findIndex(
-      a => a.tableName === 'chat_admins' && a.chat_id === chatId && a.user_id === userId
-    );
-
-    if (adminIndex === -1) {
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
+      let chatAdmins = Array.isArray(data) ? data : [];
+      
+      const adminIndex = chatAdmins.findIndex(admin => 
+        admin.chatId === chatId && admin.userId === userId
+      );
+      
+      if (adminIndex === -1) {
+        return null;
+      }
+      
+      const removedAdmin = chatAdmins.splice(adminIndex, 1)[0];
+      await this.writeJsonFile(join(this.dataDir, 'chat_admins.json'), chatAdmins);
+      
+      return removedAdmin;
+    } catch (error) {
       return null;
     }
-
-    const removedAdmin = this.clanBonuses.splice(adminIndex, 1)[0];
-    await this.writeJsonFile(join(this.dataDir, 'clan_bonuses.json'), this.clanBonuses); // Trigger save
-    return removedAdmin;
   }
-
-  async isChatAdmin(chatId: string, userId: string): Promise<boolean> {
-    const admin = await this.getChatAdmin(chatId, userId);
-    return !!admin;
-  }
-
-  async getAllChatAdmins(chatId: string): Promise<any[]> {
     // Simulate getting all chat admins
     return this.clanBonuses.filter(
       a => a.tableName === 'chat_admins' && a.chat_id === chatId

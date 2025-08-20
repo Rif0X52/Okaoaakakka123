@@ -15,12 +15,16 @@ export const botUsers = pgTable("bot_users", {
   nickname: text("nickname"),
   firstName: text("first_name"),
   lastName: text("last_name"),
+  username: text("username"),
+  phoneNumber: text("phone_number"),
+  password: text("password"),
   isRegistered: boolean("is_registered").default(false),
   hamsters: text("hamsters").default("0"),
   registrationStep: text("registration_step").default(""),
   referredBy: text("referred_by"),
   referralCode: text("referral_code"),
   lastDaily: text("last_daily"),
+  lastBonusClaim: text("last_bonus_claim"),
   createdAt: text("created_at").notNull().default(sql`now()`),
 });
 
@@ -35,6 +39,7 @@ export const adTasks = pgTable("ad_tasks", {
   remainingAmount: text("remaining_amount").notNull(),
   subscribersNeeded: text("subscribers_needed").notNull(),
   subscribersGot: text("subscribers_got").default("0"),
+  rewardPerSubscriber: text("reward_per_subscriber").notNull(),
   isActive: boolean("is_active").default(true),
   createdAt: text("created_at").notNull().default(sql`now()`),
 });
@@ -45,6 +50,7 @@ export const adSubscriptions = pgTable("ad_subscriptions", {
   taskId: text("task_id").notNull(),
   isCompleted: boolean("is_completed").default(false),
   reward: text("reward").default("0"),
+  rewardClaimed: boolean("reward_claimed").default(false),
   createdAt: text("created_at").notNull().default(sql`now()`),
   completedAt: text("completed_at"),
 });
@@ -79,6 +85,7 @@ export const chats = pgTable("chats", {
   telegramChatId: text("telegram_chat_id").notNull().unique(),
   chatTitle: text("chat_title"),
   chatType: text("chat_type").notNull(),
+  lastActivity: text("last_activity"),
   isActive: boolean("is_active").default(true),
   createdAt: text("created_at").notNull().default(sql`now()`),
 });
@@ -109,6 +116,7 @@ export const clans = pgTable("clans", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   ownerId: text("owner_id").notNull(),
+  deputyId: text("deputy_id"),
   treasury: text("treasury").default("0"),
   maxMembers: text("max_members").default("10"),
   createdAt: text("created_at").notNull().default(sql`now()`),

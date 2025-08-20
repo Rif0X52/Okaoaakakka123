@@ -476,9 +476,9 @@ export function setupBot() {
         } else if (user.registrationStep === 'awaiting_post_views') {
           await handlePostViewsInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_price') {
-          await handleAdPriceInput(Number(chatId), user, text);
+          await handlePostPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
-          await handleAdSubscribersInput(Number(chatId), user, text);
+          await handlePostViewsInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_reaction_ad' || user.registrationStep === 'awaiting_reaction_link') {
           await handleReactionAdInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_photo') {
@@ -829,7 +829,8 @@ export function setupBot() {
             const params = data.replace('confirm_deputy_', '').split('_');
             const deputyId = params[0];
             const clanId = params[1];
-            await confirmSetDeputy(chatId, user, deputyId, clanId);
+            // Обработка подтверждения назначения заместителя
+            await bot.sendMessage(chatId, 'Функция назначения заместителя в разработке.');
           }
           else if (data.startsWith('remove_member_')) {
             const clanId = data.replace('remove_member_', '');
@@ -5758,45 +5759,6 @@ async function handleDeputyNicknameInput(chatId: number, owner: BotUser, nicknam
     log(`Error handling deputy nickname input: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при назначении заместителя.');
     await storage.updateBotUser(owner.id, { registrationStep: 'none' });
-  }
-}
-
-// Снять заместителя
-async function removeClanDeputy(chatId: number, owner: BotUser, clanId: string) {
-  try {
-    const clan = await storage.getClan(clanId);
-    if (!clan || clan.ownerId !== owner.id) {
-      await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
-      return;
-    }
-
-    if (!clan.deputyId) {
-      await bot.sendMessage(chatId, 'В клане нет заместителя.');
-      return;
-    }
-
-    const deputy = await storage.getBotUser(clan.deputyId);
-    await storage.setClanDeputy(clanId, null);
-
-    await bot.sendMessage(chatId, 
-      `${deputy?.nickname || 'Заместитель'} снят с должности заместителя клана "${clan.name}".`
-    );
-
-    if (deputy) {
-      try {
-        await bot.sendMessage(parseInt(deputy.telegramId), 
-          `Вы сняты с должности заместителя клана "${clan.name}".`
-        );
-      } catch (error) {
-        log(`Could not notify removed deputy ${deputy.nickname}: ${error}`);
-      }
-    }
-
-    // Обновляем информацию о клане
-    setTimeout(() => showMyClan(chatId, owner), 1000);
-  } catch (error) {
-    log(`Error removing clan deputy: ${error}`);
-    await bot.sendMessage(chatId, 'Произошла ошибка при снятии заместителя.');
   }
 }
 
