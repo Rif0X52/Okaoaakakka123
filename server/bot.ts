@@ -347,10 +347,18 @@ export function setupBot() {
 
       // In group chats, handle commands and moderation
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
-        // Check if user is muted - restrict user permissions
+        // Check if user is muted - restrict permissions and delete messages
         const activeMute = await storage.getActiveMute(chatId, telegramId);
         if (activeMute) {
-          // Always restrict user permissions, don't delete messages
+          // Delete the message from muted user
+          try {
+            await bot.deleteMessage(chatId, msg.message_id);
+            log(`Message deleted from muted user ${telegramId} in chat ${chatId}`);
+          } catch (error) {
+            log(`Could not delete message from muted user ${telegramId}: ${error}`);
+          }
+
+          // Also restrict user permissions
           try {
             await bot.restrictChatMember(chatId, parseInt(telegramId), {
               can_send_messages: false,
