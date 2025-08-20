@@ -198,11 +198,39 @@ export const insertClanBonusSchema = createInsertSchema(clanBonuses).omit({
   id: true,
 });
 
+export const chatMutes = pgTable("chat_mutes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  chatId: text("chat_id").notNull(), // Telegram chat ID
+  userId: text("user_id").notNull(), // Muted user's Telegram ID
+  mutedBy: text("muted_by").notNull(), // Who muted them (Telegram ID)
+  muteReason: text("mute_reason"), // Optional reason
+  muteDuration: text("mute_duration").notNull(), // Duration in milliseconds
+  muteUntil: text("mute_until").notNull(), // When mute expires (ISO string)
+  isActive: boolean("is_active").default(true), // Whether mute is still active
+  createdAt: text("created_at").notNull().default(sql`now()`), // When mute was applied
+});
+
+export const chatAdmins = pgTable("chat_admins", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  chatId: text("chat_id").notNull(), // Telegram chat ID
+  userId: text("user_id").notNull(), // Admin user's Telegram ID
+  appointedBy: text("appointed_by").notNull(), // Who appointed them (Telegram ID)
+  appointedAt: text("appointed_at").notNull().default(sql`now()`), // When appointed
+});
+
 export const insertClanJoinRequestSchema = createInsertSchema(clanJoinRequests).omit({
   id: true,
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
+export const insertChatMuteSchema = createInsertSchema(chatMutes).omit({
+  id: true,
+});
+
+export const insertChatAdminSchema = createInsertSchema(chatAdmins).omit({
+  id: true,
+});
+
+export type InsertUser = z.infer<typeof insertUserSchema>;</old_str>
 export type User = typeof users.$inferSelect;
 export type BotUser = typeof botUsers.$inferSelect;
 export type InsertBotUser = z.infer<typeof insertBotUserSchema>;
@@ -228,3 +256,7 @@ export type ClanBonus = typeof clanBonuses.$inferSelect;
 export type InsertClanBonus = z.infer<typeof insertClanBonusSchema>;
 export type ClanJoinRequest = typeof clanJoinRequests.$inferSelect;
 export type InsertClanJoinRequest = z.infer<typeof insertClanJoinRequestSchema>;
+export type ChatMute = typeof chatMutes.$inferSelect;
+export type InsertChatMute = z.infer<typeof insertChatMuteSchema>;
+export type ChatAdmin = typeof chatAdmins.$inferSelect;
+export type InsertChatAdmin = z.infer<typeof insertChatAdminSchema>;

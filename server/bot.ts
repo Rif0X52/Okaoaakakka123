@@ -347,6 +347,19 @@ export function setupBot() {
 
       // In group chats, handle commands and moderation
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
+        // Check if user is muted (skip commands starting with 'х')
+        if (!text.toLowerCase().startsWith('х ')) {
+          const activeMute = await storage.getActiveMute(chatId, telegramId);
+          if (activeMute) {
+            // Delete message from muted user
+            try {
+              await bot.deleteMessage(chatId, msg.message_id);
+            } catch (error) {
+              // Ignore if can't delete message
+            }
+            return;
+          }
+        }
         // Check for anti-spam toggle commands (owner only)
         if (text.toLowerCase() === 'х отключить рекламу') {
           await handleAntiSpamToggle(msg, true); // Enable moderation (delete links)
@@ -379,6 +392,18 @@ export function setupBot() {
         // Check for roulette spin (х го)
         if (text.toLowerCase() === 'х го') {
           await handleRouletteSpin(msg);
+          return;
+        }
+
+        // Check for mute command (х мут время причина)
+        if (msg.reply_to_message && text.toLowerCase().match(/^х\s+мут\s+/)) {
+          await handleMuteCommand(msg);
+          return;
+        }
+
+        // Check for admin appointment (х назначить админа / х админ)
+        if (msg.reply_to_message && text.toLowerCase().match(/^х\s+(назначить\s+админа?|админ)$/)) {
+          await handleAppointAdmin(msg);
           return;
         }
 
@@ -3705,6 +3730,233 @@ export async function processWebMessages() {
   }
 }
 
+// Mute and admin management functions
+async function handleMuteCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const moderatorId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+    const text = msg.text || '';
+
+    if (!moderatorId || !targetUserId || moderatorId === targetUserId) {
+      return;
+    }
+
+    // Parse mute command: х мут 1день спам
+    const muteMatch = text.match(/^х\s+мут\s+(\d+\s*(?:минут?|час|часа|часов|день|дня|дней|недел[яи]|месяц|месяца|месяцев))\s*(.*)$/i);
+    if (!muteMatch) {
+      await bot.sendMessage(chatId, 'Неверный формат команды!\n\nИспользуйте: х мут [время] [причина]\n\nПримеры времени:\n• 30 минут\n• 2 часа\n• 1 день\n• 1 неделя', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const durationText = muteMatch[1].trim();
+    const reason = muteMatch[2].trim() || 'Не указана';
+
+    // Check if moderator has rights
+    const hasRights = await checkModeratorRights(chatId, moderatorId);
+    if (!hasRights) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse duration to milliseconds
+    const duration = parseDuration(durationText);
+    if (!duration) {
+      await bot.sendMessage(chatId, 'Неверный формат времени!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const muteUntil = new Date(Date.now() + duration).toISOString();
+
+    // Create mute record
+    await storage.createChatMute({
+      chatId: chatId,
+      userId: targetUserId,
+      mutedBy: moderatorId,
+      muteReason: reason,
+      muteDuration: duration.toString(),
+      muteUntil: muteUntil,
+      isActive: true
+    });
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} получил мут на ${durationText}\n` +
+      `Модератор: ${moderatorName}\n` +
+      `Причина: ${reason}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    // Schedule unmute
+    setTimeout(async () => {
+      await handleUnmute(chatId, targetUserId, targetUsername);
+    }, duration);
+
+    log(`User ${targetUserId} muted in chat ${chatId} by ${moderatorId} for ${durationText}`);
+  } catch (error: any) {
+    log(`Error handling mute command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды мута.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleAppointAdmin(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!ownerId || !targetUserId || ownerId === targetUserId) {
+      return;
+    }
+
+    // Check if user is chat owner
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может назначать администраторов!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check if target is already admin
+    const isAlreadyAdmin = await storage.isChatAdmin(chatId, targetUserId);
+    if (isAlreadyAdmin) {
+      await bot.sendMessage(chatId, 'Пользователь уже является администратором!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Appoint admin
+    await storage.createChatAdmin({
+      chatId: chatId,
+      userId: targetUserId,
+      appointedBy: ownerId
+    });
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const ownerUser = await storage.getBotUserByTelegramId(ownerId);
+    const ownerName = ownerUser?.nickname || msg.from?.first_name || 'Владелец';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} назначен администратором чата\n` +
+      `Назначил: ${ownerName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} appointed as admin in chat ${chatId} by ${ownerId}`);
+  } catch (error: any) {
+    log(`Error handling admin appointment: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при назначении администратора.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function checkModeratorRights(chatId: string, userId: string): Promise<boolean> {
+  try {
+    // Check if user is Telegram chat admin/owner
+    const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+    if (chatMember.status === 'creator' || chatMember.status === 'administrator') {
+      return true;
+    }
+
+    // Check if user is appointed admin in our system
+    const isAppointedAdmin = await storage.isChatAdmin(chatId, userId);
+    return isAppointedAdmin;
+  } catch (error) {
+    log(`Error checking moderator rights: ${error}`);
+    return false;
+  }
+}
+
+async function checkChatOwner(chatId: string, userId: string): Promise<boolean> {
+  try {
+    const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+    return chatMember.status === 'creator';
+  } catch (error) {
+    log(`Error checking chat owner: ${error}`);
+    return false;
+  }
+}
+
+function parseDuration(durationText: string): number | null {
+  const match = durationText.match(/(\d+)\s*(минут?|час|часа|часов|день|дня|дней|недел[яи]|месяц|месяца|месяцев)/i);
+  if (!match) return null;
+
+  const amount = parseInt(match[1]);
+  const unit = match[2].toLowerCase();
+
+  if (unit.includes('минут')) {
+    return amount * 60 * 1000;
+  } else if (unit.includes('час')) {
+    return amount * 60 * 60 * 1000;
+  } else if (unit.includes('день') || unit.includes('дня') || unit.includes('дней')) {
+    return amount * 24 * 60 * 60 * 1000;
+  } else if (unit.includes('недел')) {
+    return amount * 7 * 24 * 60 * 60 * 1000;
+  } else if (unit.includes('месяц')) {
+    return amount * 30 * 24 * 60 * 60 * 1000;
+  }
+
+  return null;
+}
+
+async function handleUnmute(chatId: string, userId: string, username: string) {
+  try {
+    const activeMute = await storage.getActiveMute(chatId, userId);
+    if (activeMute) {
+      await storage.deactivateMute(activeMute.id);
+      await bot.sendMessage(chatId, `${username} может снова общаться в чате`);
+      log(`User ${userId} unmuted in chat ${chatId}`);
+    }
+  } catch (error) {
+    log(`Error handling unmute: ${error}`);
+  }
+}
+
+// Check expired mutes periodically
+async function checkExpiredMutes() {
+  try {
+    const expiredMutes = await storage.getExpiredMutes();
+    
+    for (const mute of expiredMutes) {
+      await storage.deactivateMute(mute.id);
+      
+      try {
+        // Get user info for unmute message
+        const user = await storage.getBotUserByTelegramId(mute.userId);
+        const username = user?.nickname || 'Пользователь';
+        
+        await bot.sendMessage(mute.chatId, `${username} может снова общаться в чате`);
+        log(`User ${mute.userId} automatically unmuted in chat ${mute.chatId}`);
+      } catch (error) {
+        log(`Error sending unmute message: ${error}`);
+      }
+    }
+  } catch (error) {
+    log(`Error checking expired mutes: ${error}`);
+  }
+}
+
+// Start checking expired mutes every minute
+setInterval(checkExpiredMutes, 60 * 1000);
+
 // Start periodic web message processing
 setInterval(processWebMessages, 3000); // Check every 3 seconds
 
@@ -4260,15 +4512,19 @@ async function showCommands(chatId: number, user: BotUser) {
 • х ч [сумма] - Поставить на черное в рулетке  
 • х го - Запустить рулетку
 
-🛡️ Модерация (владельцы чатов и админ бота):
+🛡️ Модерация (владельцы чатов и админы):
 • х отключить рекламу - Удалять все ссылки (кроме админов)
 • х включить рекламу - Разрешить всем отправлять ссылки
+• х мут [время] [причина] (в ответ) - Заглушить пользователя
+• х назначить админа (в ответ) - Назначить администратора (только владелец)
 
 ℹ️ Примечания:
 • Рулетка работает только в групповых чатах
 • Переводы работают только при ответе на сообщение
 • Модерация удаляет ссылки и рекламу от обычных пользователей
-• Владельцы, администраторы чатов и админ бота освобождены от модерации`;
+• Владельцы, администраторы чатов и админ бота освобождены от модерации
+• Мут блокирует все сообщения пользователя кроме команд с "х"
+• Примеры времени для мута: "30 минут", "2 часа", "1 день", "1 неделя"`;
 
   await bot.sendMessage(chatId, commandsText);
 }
