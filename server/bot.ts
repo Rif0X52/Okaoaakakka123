@@ -347,18 +347,16 @@ export function setupBot() {
 
       // In group chats, handle commands and moderation
       if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
-        // Check if user is muted (skip commands starting with 'х')
-        if (!text.toLowerCase().startsWith('х ')) {
-          const activeMute = await storage.getActiveMute(chatId, telegramId);
-          if (activeMute) {
-            // Delete message from muted user
-            try {
-              await bot.deleteMessage(chatId, msg.message_id);
-            } catch (error) {
-              // Ignore if can't delete message
-            }
-            return;
+        // Check if user is muted - delete ALL messages from muted users
+        const activeMute = await storage.getActiveMute(chatId, telegramId);
+        if (activeMute) {
+          // Delete message from muted user
+          try {
+            await bot.deleteMessage(chatId, msg.message_id);
+          } catch (error) {
+            // Ignore if can't delete message
           }
+          return;
         }
         // Check for anti-spam toggle commands (owner only)
         if (text.toLowerCase() === 'х отключить рекламу') {
@@ -746,7 +744,7 @@ export function setupBot() {
           // Handle next post
           else if (data.startsWith('next_post_')) {
             const taskId = data.replace('next_post_', '');
-            await showNextPost(chatId, user, taskId);
+            await showEarnPostViews(chatId, user); // Redirect to showEarnPostViews to get the next task
           }
           // Handle task deletion
           else if (data.startsWith('delete_task_')) {
@@ -775,11 +773,11 @@ export function setupBot() {
           // Handle reaction proof review by task owner
           else if (data.startsWith('approve_proof_')) {
             const proofId = data.replace('approve_proof_', '');
-            await approveReactionProof(chatId, user, proofId);
+            await reviewReactionProof(chatId, user, proofId, 'approved');
           }
           else if (data.startsWith('reject_proof_')) {
             const proofId = data.replace('reject_proof_', '');
-            await rejectReactionProof(chatId, user, proofId);
+            await reviewReactionProof(chatId, user, proofId, 'rejected');
           }
           // Handle appeals
           else if (data.startsWith('appeal_proof_')) {
@@ -839,23 +837,16 @@ export function setupBot() {
           }
           else if (data.startsWith('confirm_remove_member_')) {
             const params = data.replace('confirm_remove_member_', '').split('_');
-            const memberId = params[0];
-            const clanId = params[1];
-            await confirmRemoveMember(chatId, user, memberId, clanId);
-          }
-          // Обработка короткой версии callback для удаления участников
-          else if (data.startsWith('crm_')) {
-            const params = data.replace('crm_', '').split('_');
             const memberIdSuffix = params[0];
             const clanIdSuffix = params[1];
-            
+
             // Найти полные ID по суффиксам
             const allUsers = await storage.getBotUsers();
             const memberUser = allUsers.find((u: any) => u.id.endsWith(memberIdSuffix));
-            
+
             const allClans = await storage.getAllClans();
             const clan = allClans.find(c => c.id.endsWith(clanIdSuffix));
-            
+
             if (memberUser && clan) {
               await confirmRemoveMember(chatId, user, memberUser.id, clan.id);
             } else {
@@ -4003,15 +3994,15 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
 async function checkExpiredMutes() {
   try {
     const expiredMutes = await storage.getExpiredMutes();
-    
+
     for (const mute of expiredMutes) {
       await storage.deactivateMute(mute.id);
-      
+
       try {
         // Get user info for unmute message
         const user = await storage.getBotUserByTelegramId(mute.userId);
         const username = user?.nickname || 'Пользователь';
-        
+
         await bot.sendMessage(mute.chatId, `${username} может снова общаться в чате`);
         log(`User ${mute.userId} automatically unmuted in chat ${mute.chatId}`);
       } catch (error) {
@@ -4121,6 +4112,11 @@ async function approveReactionProof(chatId: number, taskOwner: BotUser, proofId:
     // Update task progress
     const newReactionsGot = parseInt(task.reactionsGot || '0') + 1;
     await storage.updateReactionTask(proof.taskId, { reactionsGot: newReactionsGot.toString() });
+
+    // Check if task is completed
+    if (newReactionsGot >= parseInt(task.reactionsNeeded || '0')) {
+      await storage.updateReactionTask(proof.taskId, { status: 'completed' });
+    }
 
     // Notify user
     const proofUser = await storage.getBotUser(proof.userId);
@@ -4787,7 +4783,7 @@ async function showJoinClanMenu(chatId: number, user: BotUser) {
 async function showMyClan(chatId: number, user: BotUser) {
   try {
     const userClan = await storage.getUserClan(user.id);
-    
+
     if (!userClan) {
       await bot.sendMessage(chatId, 'Вы не состоите в клане.');
       await showClanMenu(chatId, user);
@@ -4798,7 +4794,7 @@ async function showMyClan(chatId: number, user: BotUser) {
     const isOwner = userClan.ownerId === user.id;
     const isDeputy = userClan.deputyId === user.id;
     const isAdmin = isOwner || isDeputy;
-    
+
     const ownerUser = await storage.getBotUser(userClan.ownerId);
     const deputyUser = userClan.deputyId ? await storage.getBotUser(userClan.deputyId) : null;
 
@@ -4891,7 +4887,7 @@ async function showMyClan(chatId: number, user: BotUser) {
 async function confirmDeleteClan(chatId: number, user: BotUser) {
   try {
     const userClan = await storage.getUserClan(user.id);
-    
+
     if (!userClan || userClan.ownerId !== user.id) {
       await bot.sendMessage(chatId, 'Вы не можете удалить этот клан.');
       return;
@@ -4921,7 +4917,7 @@ async function confirmDeleteClan(chatId: number, user: BotUser) {
 async function deleteClan(chatId: number, user: BotUser) {
   try {
     const userClan = await storage.getUserClan(user.id);
-    
+
     if (!userClan || userClan.ownerId !== user.id) {
       await bot.sendMessage(chatId, 'Вы не можете удалить этот клан.');
       return;
@@ -5134,7 +5130,7 @@ async function showClanStatsMenu(chatId: number, user: BotUser) {
 async function showClanStatsByTreasury(chatId: number, user: BotUser) {
   try {
     const allClans = await storage.getAllClans();
-    
+
     if (allClans.length === 0) {
       await bot.sendMessage(chatId, 'Пока нет созданных кланов.');
       return;
@@ -5151,7 +5147,7 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
     for (let i = 0; i < Math.min(100, sortedClans.length); i++) {
       const clan = sortedClans[i];
       const position = i + 1;
-      
+
       statsText += `${position}. ${clan.name} - ${clan.treasury} хамяфков\n`;
     }
 
@@ -5161,9 +5157,9 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
       const firstPart = statsText.substring(0, 4000);
       const lastNewline = firstPart.lastIndexOf('\n');
       const firstMessage = firstPart.substring(0, lastNewline);
-      
+
       await bot.sendMessage(chatId, firstMessage);
-      
+
       // Отправляем остальную часть
       const remainingText = statsText.substring(lastNewline + 1);
       if (remainingText.length > 0) {
@@ -5199,7 +5195,7 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
 async function showClanStatsByMembers(chatId: number, user: BotUser) {
   try {
     const allClans = await storage.getAllClans();
-    
+
     if (allClans.length === 0) {
       await bot.sendMessage(chatId, 'Пока нет созданных кланов.');
       return;
@@ -5219,10 +5215,10 @@ async function showClanStatsByMembers(chatId: number, user: BotUser) {
     for (let i = 0; i < Math.min(10, sortedClans.length); i++) {
       const clan = sortedClans[i];
       const owner = await storage.getBotUser(clan.ownerId);
-      
+
       const position = i + 1;
       const trophy = position === 1 ? '🥇' : position === 2 ? '🥈' : position === 3 ? '🥉' : `${position}.`;
-      
+
       statsText += `${trophy} ${clan.name}\n`;
       statsText += `   👥 Участников: ${clan.membersCount}/${clan.maxMembers}\n`;
       statsText += `   👑 Владелец: ${owner?.nickname || 'Неизвестен'}\n`;
@@ -5404,7 +5400,7 @@ async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: 
     // Получаем все запросы и находим нужный
     const allClans = await storage.getAllClans();
     let request = null;
-    
+
     for (const clan of allClans) {
       const clanRequests = await storage.getClanJoinRequests(clan.id);
       const foundRequest = clanRequests.find(r => r.id === requestId);
@@ -5413,7 +5409,7 @@ async function acceptClanJoinRequest(chatId: number, admin: BotUser, requestId: 
         break;
       }
     }
-    
+
     if (!request || request.status !== 'pending') {
       await bot.sendMessage(chatId, 'Запрос не найден или уже обработан.');
       return;
@@ -5503,7 +5499,7 @@ async function rejectClanJoinRequest(chatId: number, admin: BotUser, requestId: 
     // Получаем все запросы и находим нужный
     const allClans = await storage.getAllClans();
     let request = null;
-    
+
     for (const clan of allClans) {
       const clanRequests = await storage.getClanJoinRequests(clan.id);
       const foundRequest = clanRequests.find(r => r.id === requestId);
@@ -5512,7 +5508,7 @@ async function rejectClanJoinRequest(chatId: number, admin: BotUser, requestId: 
         break;
       }
     }
-    
+
     if (!request || request.status !== 'pending') {
       await bot.sendMessage(chatId, 'Запрос не найден или уже обработан.');
       return;
@@ -5703,7 +5699,7 @@ async function handleDeputyNicknameInput(chatId: number, owner: BotUser, nicknam
     }
 
     const clanId = registrationStep.replace('setting_deputy_', '');
-    
+
     const clan = await storage.getClan(clanId);
     if (!clan || clan.ownerId !== owner.id) {
       await bot.sendMessage(chatId, 'У вас нет прав для управления этим кланом.');
@@ -5742,13 +5738,13 @@ async function handleDeputyNicknameInput(chatId: number, owner: BotUser, nicknam
       `Заместитель получает все права администратора клана, кроме права удаления клана.`
     );
 
-    // Уведомить нового заместителя
+    // Уведомляем нового заместителя
     try {
       await bot.sendMessage(parseInt(deputyUser.telegramId), 
         `Поздравляем!
 
-Вы назначены заместителем клана "${clan.name}"!
-Теперь у вас есть права администратора клана.`
+Вы назначены заместителем клана "${clan.name}"!\n` +
+        `Теперь у вас есть права администратора клана.`
       );
     } catch (error) {
       log(`Could not notify new deputy ${deputyUser.nickname}: ${error}`);
@@ -5765,8 +5761,8 @@ async function handleDeputyNicknameInput(chatId: number, owner: BotUser, nicknam
   }
 }
 
-// Подтвердить назначение заместителя
-async function confirmSetDeputy(chatId: number, owner: BotUser, deputyId: string, clanId: string) {
+// Снять заместителя
+async function removeClanDeputy(chatId: number, owner: BotUser, clanId: string) {
   try {
     const clan = await storage.getClan(clanId);
     if (!clan || clan.ownerId !== owner.id) {
@@ -5774,40 +5770,33 @@ async function confirmSetDeputy(chatId: number, owner: BotUser, deputyId: string
       return;
     }
 
-    const deputy = await storage.getBotUser(deputyId);
-    if (!deputy) {
-      await bot.sendMessage(chatId, 'Пользователь не найден.');
+    if (!clan.deputyId) {
+      await bot.sendMessage(chatId, 'В клане нет заместителя.');
       return;
     }
 
-    // Проверяем, что пользователь в клане
-    const userClan = await storage.getUserClan(deputyId);
-    if (!userClan || userClan.id !== clanId) {
-      await bot.sendMessage(chatId, 'Пользователь не состоит в этом клане.');
-      return;
-    }
-
-    await storage.setClanDeputy(clanId, deputyId);
+    const deputy = await storage.getBotUser(clan.deputyId);
+    await storage.setClanDeputy(clanId, null);
 
     await bot.sendMessage(chatId, 
-      `🛡️ ${deputy.nickname} назначен заместителем клана "${clan.name}"!\n\n` +
-      `Заместитель получает все права администратора клана, кроме права удаления клана.`
+      `${deputy?.nickname || 'Заместитель'} снят с должности заместителя клана "${clan.name}".`
     );
 
-    // Уведомляем нового заместителя
-    await bot.sendMessage(deputy.telegramId, 
-      `🎉 Поздравляем!\n\n` +
-      `Вы назначены заместителем клана "${clan.name}"!\n` +
-      `Теперь у вас есть права администратора клана.`
-    );
+    if (deputy) {
+      try {
+        await bot.sendMessage(parseInt(deputy.telegramId), 
+          `Вы сняты с должности заместителя клана "${clan.name}".`
+        );
+      } catch (error) {
+        log(`Could not notify removed deputy ${deputy.nickname}: ${error}`);
+      }
+    }
 
     // Обновляем информацию о клане
     setTimeout(() => showMyClan(chatId, owner), 1000);
-
-    log(`${deputy.nickname} appointed as deputy of clan ${clan.name} by ${owner.nickname}`);
   } catch (error) {
-    log(`Error confirming set deputy: ${error}`);
-    await bot.sendMessage(chatId, 'Произошла ошибка при назначении заместителя.');
+    log(`Error removing clan deputy: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при снятии заместителя.');
   }
 }
 
@@ -5871,7 +5860,7 @@ async function handleRemoveMemberNicknameInput(chatId: number, admin: BotUser, n
     }
 
     const clanId = registrationStep.replace('removing_member_', '');
-    
+
     const clan = await storage.getClan(clanId);
     if (!clan) {
       await bot.sendMessage(chatId, 'Клан не найден.');
@@ -6015,7 +6004,7 @@ async function confirmRemoveMember(chatId: number, admin: BotUser, memberId: str
 async function confirmLeaveClan(chatId: number, user: BotUser) {
   try {
     const userClan = await storage.getUserClan(user.id);
-    
+
     if (!userClan) {
       await bot.sendMessage(chatId, 'Вы не состоите в клане.');
       return;
@@ -6051,7 +6040,7 @@ async function confirmLeaveClan(chatId: number, user: BotUser) {
 async function leaveClan(chatId: number, user: BotUser) {
   try {
     const userClan = await storage.getUserClan(user.id);
-    
+
     if (!userClan) {
       await bot.sendMessage(chatId, 'Вы не состоите в клане.');
       return;
@@ -6285,82 +6274,6 @@ async function handlePostViewsInput(chatId: number, user: BotUser, text: string)
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Подтвердить и создать рекламу', callback_data: 'confirm_post_view_ad' }],
-      [{ text: 'Отменить', callback_data: 'cancel_ad' }]
-    ]
-  };
-
-  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
-}
-
-async function handleAdPriceInput(chatId: number, user: BotUser, text: string) {
-  const price = parseInt(text);
-
-  if (isNaN(price) || price < 600 || price > 2000) {
-    await bot.sendMessage(chatId, 'Неверная цена! Укажите цену от 600 до 2000 хамяфков за подписчика.');
-    return;
-  }
-
-  const adInfo = JSON.parse(user.password || '{}');
-  await storage.updateBotUser(user.id, {
-    password: JSON.stringify({
-      ...adInfo,
-      price: price
-    }),
-    registrationStep: 'awaiting_ad_subscribers'
-  });
-
-  await bot.sendMessage(chatId, `Цена установлена: ${price} хамяфков за подписчика.
-
-Сколько подписчиков вам нужно? (минимум 1):`);
-}
-
-async function handleAdSubscribersInput(chatId: number, user: BotUser, text: string) {
-  const subscribers = parseInt(text);
-
-  if (isNaN(subscribers) || subscribers < 1) {
-    await bot.sendMessage(chatId, 'Неверное количество подписчиков! Укажите число больше 0.');
-    return;
-  }
-
-  const adInfo = JSON.parse(user.password || '{}');
-  const price = adInfo.price || 600;
-  const totalAmount = subscribers * price;
-  const userBalance = parseInt(user.hamsters || '0');
-
-  if (totalAmount > userBalance) {
-    await bot.sendMessage(chatId, 
-      `Недостаточно средств!\n\n` +
-      `Требуется: ${totalAmount} хамяфков\n` +
-      `Ваш баланс: ${userBalance} хамяфков\n` +
-      `Не хватает: ${totalAmount - userBalance} хамяфков`
-    );
-    return;
-  }
-
-  await storage.updateBotUser(user.id, {
-    password: JSON.stringify({
-      ...adInfo,
-      subscribers: subscribers,
-      totalAmount: totalAmount
-    }),
-    registrationStep: 'awaiting_ad_confirmation'
-  });
-
-  const typeText = adInfo.type === 'channel' ? 'канал' : 'чат';
-
-  const confirmText = `Подтверждение рекламы
-
-${typeText}: ${adInfo.title}
-Ссылка: ${adInfo.link}
-Цена за подписчика: ${price} хамяфков
-Количество подписчиков: ${subscribers}
-Общая стоимость: ${totalAmount} хамяфков
-
-Средства (${totalAmount} хамяфков) будут списаны с вашего баланса после подтверждения.`;
-
-  const keyboard = {
-    inline_keyboard: [
-      [{ text: 'Подтвердить и создать рекламу', callback_data: 'confirm_ad' }],
       [{ text: 'Отменить', callback_data: 'cancel_ad' }]
     ]
   };

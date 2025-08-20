@@ -1163,24 +1163,74 @@ export class FileStorage implements IStorage {
       createdAt: new Date().toISOString()
     };
 
-    // In a file-based storage, we'd append to a file.
-    // For simplicity and to match the SQL-like syntax in the changes,
-    // we'll simulate by pushing to an array.
-    // A more robust file-based implementation would manage a dedicated 'chat_mutes.json' file.
-    // For this example, we'll use the 'autoCompensations' array as a temporary storage.
-    // In a real scenario, you'd create a dedicated file for mutes.
-    this.autoCompensations.push({ ...mute, tableName: 'chat_mutes' }); // Simulate table storage
-    await this.saveWebMessages(this.webMessages); // Re-using saveWebMessages to trigger a save, ideally a dedicated save function
+    // Load existing mutes
+    let chatMutes: any[] = [];
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
+      chatMutes = Array.isArray(data) ? data : [];
+    } catch (error) {
+      chatMutes = [];
+    }
+
+    // Add new mute
+    chatMutes.push(mute);
+    await this.writeJsonFile(join(this.dataDir, 'chat_mutes.json'), chatMutes);
     
-    // The provided SQL query suggests a database, but since we are in FileStorage,
-    // we simulate the return value.
     return mute;
   }
 
   async getActiveMute(chatId: string, userId: string): Promise<any | null> {
-    // Simulate searching in the 'chat_mutes' data
-    const mute = this.autoCompensations.find(
-      m => m.tableName === 'chat_mutes' && m.chat_id === chatId && m.user_id === userId && m.is_active === true
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
+      const chatMutes = Array.isArray(data) ? data : [];
+      
+      const now = new Date();
+      const mute = chatMutes.find(
+        m => m.chatId === chatId && 
+             m.userId === userId && 
+             m.isActive === true &&
+             new Date(m.muteUntil) > now
+      );
+      
+      return mute || null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async deactivateMute(muteId: string): Promise<any | null> {
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
+      const chatMutes = Array.isArray(data) ? data : [];
+      
+      const muteIndex = chatMutes.findIndex(m => m.id === muteId);
+      if (muteIndex === -1) {
+        return null;
+      }
+
+      chatMutes[muteIndex].isActive = false;
+      await this.writeJsonFile(join(this.dataDir, 'chat_mutes.json'), chatMutes);
+      
+      return chatMutes[muteIndex];
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async getExpiredMutes(): Promise<any[]> {
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
+      const chatMutes = Array.isArray(data) ? data : [];
+      
+      const now = new Date();
+      return chatMutes.filter(m => 
+        m.isActive === true && 
+        new Date(m.muteUntil) <= now
+      );
+    } catch (error) {
+      return [];
+    }
+  }ive === true
     );
     return mute || null;
   }
@@ -1217,10 +1267,36 @@ export class FileStorage implements IStorage {
       appointedAt: new Date().toISOString()
     };
 
-    // Simulate storing chat admin data.
-    // In a real implementation, you'd use a dedicated file like 'chat_admins.json'.
-    this.clanBonuses.push({ ...admin, tableName: 'chat_admins' }); // Using clanBonuses as temporary storage
-    await this.writeJsonFile(join(this.dataDir, 'clan_bonuses.json'), this.clanBonuses); // Trigger save
+    // Load existing chat admins
+    let chatAdmins: any[] = [];
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
+      chatAdmins = Array.isArray(data) ? data : [];
+    } catch (error) {
+      chatAdmins = [];
+    }
+
+    // Add new admin
+    chatAdmins.push(admin);
+    await this.writeJsonFile(join(this.dataDir, 'chat_admins.json'), chatAdmins);
+    
+    return admin;
+  }
+
+  async getAllChatAdmins(chatId: string): Promise<any[]> {
+    try {
+      const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
+      const chatAdmins = Array.isArray(data) ? data : [];
+      return chatAdmins.filter(admin => admin.chatId === chatId);
+    } catch (error) {
+      return [];
+    }
+  }
+
+  async isChatAdmin(chatId: string, userId: string): Promise<boolean> {
+    const chatAdmins = await this.getAllChatAdmins(chatId);
+    return chatAdmins.some(admin => admin.userId === userId);
+  }Bonuses); // Trigger save
 
     return admin;
   }
