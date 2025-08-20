@@ -350,7 +350,7 @@ export function setupBot() {
         // Check if user is muted - restrict user permissions
         const activeMute = await storage.getActiveMute(chatId, telegramId);
         if (activeMute) {
-          // Try to restrict user permissions instead of deleting messages
+          // Always restrict user permissions, don't delete messages
           try {
             await bot.restrictChatMember(chatId, parseInt(telegramId), {
               can_send_messages: false,
@@ -358,13 +358,9 @@ export function setupBot() {
               can_send_other_messages: false,
               can_add_web_page_previews: false
             });
+            log(`User ${telegramId} is muted - permissions restricted in chat ${chatId}`);
           } catch (error) {
-            // If can't restrict, delete message as fallback
-            try {
-              await bot.deleteMessage(chatId, msg.message_id);
-            } catch (deleteError) {
-              // Ignore if can't delete message
-            }
+            log(`Could not restrict user permissions for ${telegramId}: ${error}`);
           }
           return;
         }
@@ -418,6 +414,12 @@ export function setupBot() {
         // Check for admin list command (х кто админ)
         if (text.toLowerCase() === 'х кто админ') {
           await handleShowAdmins(msg);
+          return;
+        }
+
+        // Check for remove admin command (х снять админа)
+        if (msg.reply_to_message && text.toLowerCase() === 'х снять админа') {
+          await handleRemoveAdmin(msg);
           return;
         }
 
@@ -3793,7 +3795,7 @@ async function handleMuteCommand(msg: any) {
       isActive: true
     });
 
-    // Immediately restrict user permissions
+    // Immediately restrict user permissions (but don't delete messages)
     try {
       await bot.restrictChatMember(chatId, parseInt(targetUserId), {
         can_send_messages: false,
@@ -3801,6 +3803,7 @@ async function handleMuteCommand(msg: any) {
         can_send_other_messages: false,
         can_add_web_page_previews: false
       });
+      log(`User ${targetUserId} muted - permissions restricted in chat ${chatId}`);
     } catch (error) {
       log(`Could not restrict user permissions: ${error}`);
     }
@@ -3947,6 +3950,59 @@ async function handleShowAdmins(msg: any) {
   }
 }
 
+async function handleRemoveAdmin(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!ownerId || !targetUserId || ownerId === targetUserId) {
+      return;
+    }
+
+    // Check if user is chat owner
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может снимать администраторов!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check if target is admin
+    const isAdmin = await storage.isChatAdmin(chatId, targetUserId);
+    if (!isAdmin) {
+      await bot.sendMessage(chatId, 'Пользователь не является администратором!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Remove admin
+    await storage.removeChatAdmin(chatId, targetUserId);
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const ownerUser = await storage.getBotUserByTelegramId(ownerId);
+    const ownerName = ownerUser?.nickname || msg.from?.first_name || 'Владелец';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} снят с должности администратора бота\n` +
+      `Больше не может использовать команды модерации\n` +
+      `Снял: ${ownerName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} removed as admin in chat ${chatId} by ${ownerId}`);
+  } catch (error: any) {
+    log(`Error handling admin removal: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при снятии администратора.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 async function checkModeratorRights(chatId: string, userId: string): Promise<boolean> {
   try {
     // Сначала проверяем, является ли пользователь владельцем чата в Telegram
@@ -4002,14 +4058,19 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
     if (activeMute) {
       await storage.deactivateMute(activeMute.id);
       
-      // Restore user permissions
+      // Restore full user permissions
       try {
         await bot.restrictChatMember(chatId, parseInt(userId), {
           can_send_messages: true,
           can_send_media_messages: true,
           can_send_other_messages: true,
-          can_add_web_page_previews: true
+          can_add_web_page_previews: true,
+          can_send_polls: true,
+          can_invite_users: true,
+          can_pin_messages: false,
+          can_change_info: false
         });
+        log(`User ${userId} unmuted - permissions restored in chat ${chatId}`);
       } catch (error) {
         log(`Could not restore user permissions: ${error}`);
       }
@@ -4031,12 +4092,16 @@ async function checkExpiredMutes() {
       await storage.deactivateMute(mute.id);
 
       try {
-        // Restore user permissions
+        // Restore full user permissions
         await bot.restrictChatMember(mute.chatId, parseInt(mute.userId), {
           can_send_messages: true,
           can_send_media_messages: true,
           can_send_other_messages: true,
-          can_add_web_page_previews: true
+          can_add_web_page_previews: true,
+          can_send_polls: true,
+          can_invite_users: true,
+          can_pin_messages: false,
+          can_change_info: false
         });
 
         // Get user info for unmute message
