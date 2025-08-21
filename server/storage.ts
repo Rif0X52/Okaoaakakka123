@@ -1376,6 +1376,30 @@ export class FileStorage implements IStorage {
     return this.customRoles.find(role => role.id === roleId) || null;
   }
 
+  async getCustomRoleByName(chatId: string, roleName: string): Promise<any | null> {
+    return this.customRoles.find(role => 
+      role.chatId === chatId && 
+      role.name.toLowerCase() === roleName.toLowerCase()
+    ) || null;
+  }
+
+  async deleteCustomRole(roleId: string): Promise<boolean> {
+    const initialLength = this.customRoles.length;
+    this.customRoles = this.customRoles.filter(role => role.id !== roleId);
+    
+    if (this.customRoles.length === initialLength) {
+      return false; // Role not found
+    }
+    
+    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
+    return true;
+  }
+
+  async deleteRoleAssignmentsByRole(roleId: string): Promise<void> {
+    this.roleAssignments = this.roleAssignments.filter(assignment => assignment.roleId !== roleId);
+    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+  }
+
   async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
     return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
   }

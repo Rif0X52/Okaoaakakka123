@@ -492,6 +492,18 @@ export function setupBot() {
           return;
         }
 
+        // Check for role configuration command (х настроить роль [название])
+        if (text.toLowerCase().match(/^х\s+настроить\s+роль\s+/)) {
+          await handleRoleConfiguration(msg);
+          return;
+        }
+
+        // Check for role deletion command (х удалить роль [название])
+        if (text.toLowerCase().match(/^х\s+удалить\s+роль\s+/)) {
+          await handleRoleDelete(msg);
+          return;
+        }
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -815,7 +827,7 @@ export function setupBot() {
           // Handle role permission toggle
           else if (data.startsWith('toggle_perm_')) {
             const [, , roleId, permission] = data.split('_');
-            await toggleRolePermission(query, chatId, telegramId, roleId, permission);
+            await toggleRolePermission(query, Number(chatId), telegramId, roleId, permission);
           }
           // Handle role save
           else if (data.startsWith('save_role_')) {
@@ -7361,6 +7373,65 @@ async function confirmPostViewAd(chatId: number, user: BotUser) {
     log(`Error confirming post view ad: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при создании рекламы.');
     await showAdvertiseMenu(chatId, user);
+  }
+}
+
+async function showRoleConfigurationInChat(chatId: number, userId: string, roleId: string) {
+  try {
+    // Get the role from storage
+    const role = await storage.getCustomRole(roleId);
+    if (!role) {
+      await bot.sendMessage(chatId, 'Роль не найдена.');
+      return;
+    }
+
+    // Show role configuration menu with inline keyboard directly in chat
+    const permissions = JSON.parse(role.permissions || '[]');
+    const keyboard = {
+      inline_keyboard: [
+        [
+          {
+            text: permissions.includes('mute') ? '✅ Мут' : '❌ Мут',
+            callback_data: `toggle_perm_${roleId}_mute`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('ban') ? '✅ Бан' : '❌ Бан',
+            callback_data: `toggle_perm_${roleId}_ban`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('manage_ads') ? '✅ Управление рекламой' : '❌ Управление рекламой',
+            callback_data: `toggle_perm_${roleId}_manage_ads`
+          }
+        ],
+        [
+          {
+            text: '✅ Сохранить настройки',
+            callback_data: `save_role_${roleId}`
+          }
+        ]
+      ]
+    };
+
+    await bot.sendMessage(chatId, 
+      `🎯 Настройка роли "${role.displayName}"\n\n` +
+      `Выберите разрешения для этой роли:\n\n` +
+      `• Мут - команды "х мут" и "х размут"\n` +
+      `• Бан - команды "х бан" и "х разбан"\n` +
+      `• Управление рекламой - команды "х отключить рекламу" и "х включить рекламу"\n\n` +
+      `Нажмите на кнопки для включения/отключения разрешений:`,
+      {
+        reply_markup: keyboard
+      }
+    );
+
+    log(`Role configuration shown in chat for role ${roleId} to user ${userId}`);
+  } catch (error: any) {
+    log(`Error showing role configuration in chat: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке настроек роли.');
   }
 }
 
