@@ -253,6 +253,146 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Custom roles API endpoints
+  app.get("/api/custom-roles", async (req, res) => {
+    try {
+      const { chatId } = req.query;
+      
+      if (chatId) {
+        const roles = await storage.getChatCustomRoles(chatId.toString());
+        res.json(roles);
+      } else {
+        // Return all roles (for admin view)
+        const roles = await storage.customRoles || [];
+        res.json(roles);
+      }
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch custom roles" });
+    }
+  });
+
+  app.post("/api/custom-roles", async (req, res) => {
+    try {
+      const roleData = req.body;
+      const role = await storage.createCustomRole(roleData);
+      res.status(201).json(role);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to create custom role" });
+    }
+  });
+
+  app.get("/api/custom-roles/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const role = await storage.getCustomRole(id);
+      
+      if (!role) {
+        return res.status(404).json({ message: "Custom role not found" });
+      }
+      
+      res.json(role);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch custom role" });
+    }
+  });
+
+  app.patch("/api/custom-roles/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const updates = req.body;
+      
+      const role = await storage.updateCustomRole(id, updates);
+      
+      if (!role) {
+        return res.status(404).json({ message: "Custom role not found" });
+      }
+      
+      res.json(role);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update custom role" });
+    }
+  });
+
+  app.delete("/api/custom-roles/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const success = await storage.deleteCustomRole(id);
+      
+      if (!success) {
+        return res.status(404).json({ message: "Custom role not found" });
+      }
+      
+      res.json({ message: "Custom role deleted successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete custom role" });
+    }
+  });
+
+  // Role assignments API endpoints
+  app.get("/api/role-assignments", async (req, res) => {
+    try {
+      const { roleId, chatId, userId } = req.query;
+      
+      if (roleId) {
+        const assignments = await storage.getRoleAssignments(roleId.toString());
+        res.json(assignments);
+      } else if (chatId && userId) {
+        const roles = await storage.getUserRoles(chatId.toString(), userId.toString());
+        res.json(roles);
+      } else {
+        // Return all assignments (for admin view)
+        const assignments = await storage.roleAssignments || [];
+        res.json(assignments);
+      }
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch role assignments" });
+    }
+  });
+
+  app.post("/api/role-assignments", async (req, res) => {
+    try {
+      const assignmentData = req.body;
+      const assignment = await storage.assignRole(assignmentData);
+      res.status(201).json(assignment);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to assign role" });
+    }
+  });
+
+  app.delete("/api/role-assignments", async (req, res) => {
+    try {
+      const { chatId, userId, roleId } = req.query;
+      
+      if (!chatId || !userId || !roleId) {
+        return res.status(400).json({ message: "chatId, userId, and roleId are required" });
+      }
+      
+      const assignment = await storage.removeRoleAssignment(
+        chatId.toString(), 
+        userId.toString(), 
+        roleId.toString()
+      );
+      
+      if (!assignment) {
+        return res.status(404).json({ message: "Role assignment not found" });
+      }
+      
+      res.json({ message: "Role assignment removed successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to remove role assignment" });
+    }
+  });
+
+  // Chats API endpoint
+  app.get("/api/chats", async (req, res) => {
+    try {
+      const chats = await storage.getChats();
+      res.json(chats);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch chats" });
+    }
+  });
+
   // Health check endpoint
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", timestamp: new Date().toISOString() });

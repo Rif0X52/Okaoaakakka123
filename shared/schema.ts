@@ -167,6 +167,27 @@ export const chatAdmins = pgTable("chat_admins", {
   appointedAt: text("appointed_at").notNull().default(sql`now()`), // When appointed
 });
 
+// Custom role system - roles created by chat owners
+export const customRoles = pgTable("custom_roles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  chatId: text("chat_id").notNull(),
+  name: text("name").notNull(), // e.g. "модер", "помощник" 
+  displayName: text("display_name").notNull(), // Customizable display name
+  permissions: text("permissions").notNull().default("[]"), // JSON array of allowed commands
+  createdBy: text("created_by").notNull(), // User ID who created this role
+  createdAt: text("created_at").notNull().default(sql`now()`),
+});
+
+// Assignment of custom roles to users
+export const roleAssignments = pgTable("role_assignments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  chatId: text("chat_id").notNull(),
+  userId: text("user_id").notNull(),
+  roleId: text("role_id").notNull(),
+  assignedBy: text("assigned_by").notNull(), // User ID who assigned this role
+  createdAt: text("created_at").notNull().default(sql`now()`),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -228,6 +249,14 @@ export const insertChatAdminSchema = createInsertSchema(chatAdmins).omit({
   id: true,
 });
 
+export const insertCustomRoleSchema = createInsertSchema(customRoles).omit({
+  id: true,
+});
+
+export const insertRoleAssignmentSchema = createInsertSchema(roleAssignments).omit({
+  id: true,
+});
+
 // Type exports
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -259,3 +288,7 @@ export type ChatMute = typeof chatMutes.$inferSelect;
 export type InsertChatMute = z.infer<typeof insertChatMuteSchema>;
 export type ChatAdmin = typeof chatAdmins.$inferSelect;
 export type InsertChatAdmin = z.infer<typeof insertChatAdminSchema>;
+export type CustomRole = typeof customRoles.$inferSelect;
+export type InsertCustomRole = z.infer<typeof insertCustomRoleSchema>;
+export type RoleAssignment = typeof roleAssignments.$inferSelect;
+export type InsertRoleAssignment = z.infer<typeof insertRoleAssignmentSchema>;

@@ -473,6 +473,18 @@ export function setupBot() {
           return;
         }
 
+        // Check for create custom role command (х создать [название])
+        if (text.toLowerCase().match(/^х\s+создать\s+.+$/)) {
+          await handleCreateCustomRole(msg);
+          return;
+        }
+
+        // Check for assign custom role command (х назначить [роль])
+        if (msg.reply_to_message && text.toLowerCase().match(/^х\s+назначить\s+.+$/)) {
+          await handleAssignCustomRole(msg);
+          return;
+        }
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -4800,6 +4812,161 @@ async function handleBanCommand(msg: any) {
   }
 }
 
+async function handleCreateCustomRole(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const text = msg.text || '';
+
+    if (!ownerId) {
+      return;
+    }
+
+    // Check if user is chat owner (only owner can create custom roles)
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может создавать пользовательские роли!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse role name from command: х создать модер
+    const roleMatch = text.match(/^х\s+создать\s+(.+)$/i);
+    if (!roleMatch) {
+      await bot.sendMessage(chatId, 'Неверный формат команды!\n\nИспользуйте: х создать [название роли]\n\nПример: х создать модер', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const roleName = roleMatch[1].trim().toLowerCase();
+
+    // Check if role with this name already exists
+    const existingRole = await storage.getCustomRoleByName(chatId, roleName);
+    if (existingRole) {
+      await bot.sendMessage(chatId, `Роль "${roleName}" уже существует в этом чате!`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Create the custom role with empty permissions initially
+    const role = await storage.createCustomRole({
+      chatId: chatId,
+      name: roleName,
+      displayName: roleName,
+      permissions: JSON.stringify([]), // Start with no permissions
+      createdBy: ownerId
+    });
+
+    // Send inline button to redirect owner to bot for configuration
+    const inlineKeyboard = {
+      inline_keyboard: [[
+        {
+          text: 'Настроить роль 🎯',
+          url: `https://t.me/your_bot_username?start=configure_role_${role.id}`
+        }
+      ]]
+    };
+
+    await bot.sendMessage(chatId, 
+      `✅ Роль "${roleName}" создана!\n\n` +
+      `Нажмите кнопку ниже для настройки прав доступа:`, 
+      {
+        reply_to_message_id: msg.message_id,
+        reply_markup: inlineKeyboard
+      }
+    );
+
+    log(`Custom role "${roleName}" created in chat ${chatId} by ${ownerId}`);
+  } catch (error: any) {
+    log(`Error creating custom role: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при создании роли.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleAssignCustomRole(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const assignerId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+    const text = msg.text || '';
+
+    if (!assignerId || !targetUserId || assignerId === targetUserId) {
+      return;
+    }
+
+    // Check if user is chat owner (only owner can assign custom roles)
+    const isOwner = await checkChatOwner(chatId, assignerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может назначать пользовательские роли!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse role name from command: х назначить модер
+    const roleMatch = text.match(/^х\s+назначить\s+(.+)$/i);
+    if (!roleMatch) {
+      await bot.sendMessage(chatId, 'Неверный формат команды!\n\nИспользуйте: х назначить [название роли]\n\nПример: х назначить модер', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const roleName = roleMatch[1].trim().toLowerCase();
+
+    // Check if role exists
+    const role = await storage.getCustomRoleByName(chatId, roleName);
+    if (!role) {
+      await bot.sendMessage(chatId, `Роль "${roleName}" не найдена в этом чате!\n\nИспользуйте команду "х создать ${roleName}" для создания роли.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check if user already has this role
+    const hasRole = await storage.hasRole(chatId, targetUserId, roleName);
+    if (hasRole) {
+      await bot.sendMessage(chatId, `Пользователь уже имеет роль "${roleName}"!`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Assign role to user
+    await storage.assignRole({
+      chatId: chatId,
+      userId: targetUserId,
+      roleId: role.id,
+      assignedBy: assignerId
+    });
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const assignerUser = await storage.getBotUserByTelegramId(assignerId);
+    const assignerName = assignerUser?.nickname || msg.from?.first_name || 'Владелец';
+
+    await bot.sendMessage(chatId, 
+      `✅ ${targetUsername} назначен на роль "${role.displayName}"\n` +
+      `Теперь может использовать команды этой роли\n` +
+      `Назначил: ${assignerName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} assigned role "${roleName}" in chat ${chatId} by ${assignerId}`);
+  } catch (error: any) {
+    log(`Error assigning custom role: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при назначении роли.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 async function handleUnbanCommand(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
@@ -5139,6 +5306,10 @@ async function showCommands(chatId: number, user: BotUser) {
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
 • х снять админа (в ответ) - Снять администратора (только владелец)
 • х кто админ - Показать список администраторов чата
+
+🎯 Пользовательские роли (только владелец):
+• х создать [название] - Создать пользовательскую роль
+• х назначить [роль] (в ответ) - Назначить роль пользователю
 
 👑 Управление создателем (только владелец):
 • х скрыть создателя - Скрыть создателя из списка админов

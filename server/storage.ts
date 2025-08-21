@@ -123,6 +123,22 @@ export interface IStorage {
   removeChatAdmin(chatId: string, userId: string): Promise<any | null>;
   isChatAdmin(chatId: string, userId: string): Promise<boolean>;
   getAllChatAdmins(chatId: string): Promise<any[]>;
+
+  // Custom role methods
+  createCustomRole(roleData: any): Promise<any>;
+  getCustomRole(roleId: string): Promise<any | null>;
+  getCustomRoleByName(chatId: string, name: string): Promise<any | null>;
+  updateCustomRole(roleId: string, updates: any): Promise<any | null>;
+  deleteCustomRole(roleId: string): Promise<boolean>;
+  getChatCustomRoles(chatId: string): Promise<any[]>;
+
+  // Role assignment methods
+  assignRole(assignmentData: any): Promise<any>;
+  removeRoleAssignment(chatId: string, userId: string, roleId: string): Promise<any | null>;
+  getUserRoles(chatId: string, userId: string): Promise<any[]>;
+  getRoleAssignments(roleId: string): Promise<any[]>;
+  hasRole(chatId: string, userId: string, roleName: string): Promise<boolean>;
+  getUserPermissions(chatId: string, userId: string): Promise<string[]>;
 }
 
 export class FileStorage implements IStorage {
@@ -154,6 +170,10 @@ export class FileStorage implements IStorage {
   clanBonuses: any[] = [];
   clanJoinRequests: any[] = [];
   chatSettings: any[] = [];
+
+  // Initialize custom role arrays
+  customRoles: any[] = [];
+  roleAssignments: any[] = [];
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -193,6 +213,8 @@ export class FileStorage implements IStorage {
     this.clanBonuses = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_bonuses.json'), []);
     this.clanJoinRequests = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_join_requests.json'), []);
     this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
+    this.customRoles = await this.readJsonFile<any[]>(join(this.dataDir, 'custom_roles.json'), []);
+    this.roleAssignments = await this.readJsonFile<any[]>(join(this.dataDir, 'role_assignments.json'), []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -1336,6 +1358,117 @@ export class FileStorage implements IStorage {
       await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
       return this.chatSettings[settingsIndex];
     }
+  }
+
+  // Custom role methods
+  async createCustomRole(roleData: any): Promise<any> {
+    const role = {
+      id: randomUUID(),
+      ...roleData,
+      createdAt: new Date().toISOString()
+    };
+    this.customRoles.push(role);
+    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
+    return role;
+  }
+
+  async getCustomRole(roleId: string): Promise<any | null> {
+    return this.customRoles.find(role => role.id === roleId) || null;
+  }
+
+  async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
+    return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
+  }
+
+  async updateCustomRole(roleId: string, updates: any): Promise<any | null> {
+    const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
+    if (roleIndex === -1) return null;
+    
+    this.customRoles[roleIndex] = {
+      ...this.customRoles[roleIndex],
+      ...updates,
+      updatedAt: new Date().toISOString()
+    };
+    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
+    return this.customRoles[roleIndex];
+  }
+
+  async deleteCustomRole(roleId: string): Promise<boolean> {
+    const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
+    if (roleIndex === -1) return false;
+    
+    this.customRoles.splice(roleIndex, 1);
+    // Also remove all assignments for this role
+    this.roleAssignments = this.roleAssignments.filter(assignment => assignment.roleId !== roleId);
+    
+    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
+    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    return true;
+  }
+
+  async getChatCustomRoles(chatId: string): Promise<any[]> {
+    return this.customRoles.filter(role => role.chatId === chatId);
+  }
+
+  // Role assignment methods
+  async assignRole(assignmentData: any): Promise<any> {
+    const assignment = {
+      id: randomUUID(),
+      ...assignmentData,
+      createdAt: new Date().toISOString()
+    };
+    this.roleAssignments.push(assignment);
+    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    return assignment;
+  }
+
+  async removeRoleAssignment(chatId: string, userId: string, roleId: string): Promise<any | null> {
+    const assignmentIndex = this.roleAssignments.findIndex(
+      assignment => assignment.chatId === chatId && assignment.userId === userId && assignment.roleId === roleId
+    );
+    if (assignmentIndex === -1) return null;
+    
+    const removedAssignment = this.roleAssignments.splice(assignmentIndex, 1)[0];
+    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    return removedAssignment;
+  }
+
+  async getUserRoles(chatId: string, userId: string): Promise<any[]> {
+    const userAssignments = this.roleAssignments.filter(
+      assignment => assignment.chatId === chatId && assignment.userId === userId
+    );
+    
+    const roles = [];
+    for (const assignment of userAssignments) {
+      const role = await this.getCustomRole(assignment.roleId);
+      if (role) roles.push(role);
+    }
+    return roles;
+  }
+
+  async getRoleAssignments(roleId: string): Promise<any[]> {
+    return this.roleAssignments.filter(assignment => assignment.roleId === roleId);
+  }
+
+  async hasRole(chatId: string, userId: string, roleName: string): Promise<boolean> {
+    const userRoles = await this.getUserRoles(chatId, userId);
+    return userRoles.some(role => role.name === roleName);
+  }
+
+  async getUserPermissions(chatId: string, userId: string): Promise<string[]> {
+    const userRoles = await this.getUserRoles(chatId, userId);
+    const allPermissions = new Set<string>();
+    
+    userRoles.forEach(role => {
+      try {
+        const permissions = JSON.parse(role.permissions || '[]');
+        permissions.forEach((perm: string) => allPermissions.add(perm));
+      } catch {
+        // Ignore invalid JSON
+      }
+    });
+    
+    return Array.from(allPermissions);
   }
 }
 

@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, MessageCircle, Target, AlertTriangle } from "lucide-react";
+import { Users, MessageCircle, Target, AlertTriangle, Settings } from "lucide-react";
+import { RoleManager } from "@/components/RoleManager";
 
 interface BotUser {
   id: string;
@@ -120,10 +121,11 @@ export default function AdminDashboard() {
       </div>
 
       <Tabs defaultValue="users" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="users">Пользователи</TabsTrigger>
           <TabsTrigger value="tasks">Задания</TabsTrigger>
           <TabsTrigger value="messages">Сообщения</TabsTrigger>
+          <TabsTrigger value="roles">Роли</TabsTrigger>
         </TabsList>
 
         <TabsContent value="users" className="space-y-4">
@@ -218,6 +220,10 @@ export default function AdminDashboard() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="roles" className="space-y-4">
+          <RoleManager />
         </TabsContent>
       </Tabs>
     </div>
