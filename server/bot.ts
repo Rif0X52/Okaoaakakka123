@@ -438,6 +438,12 @@ export function setupBot() {
           return;
         }
 
+        // Check for user info command (х кто я)
+        if (text.toLowerCase() === 'х кто я') {
+          await handleShowMyInfo(msg);
+          return;
+        }
+
         // Check for remove admin command (х снять админа)
         if (msg.reply_to_message && text.toLowerCase() === 'х снять админа') {
           await handleRemoveAdmin(msg);
@@ -4117,6 +4123,78 @@ async function handleShowAdmins(msg: any) {
   }
 }
 
+async function handleShowMyInfo(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const userId = msg.from?.id.toString();
+
+    if (!userId) {
+      return;
+    }
+
+    // Получаем пользователя из бота
+    const user = await storage.getBotUserByTelegramId(userId);
+
+    if (!user || !user.isRegistered) {
+      await bot.sendMessage(chatId, 'Вам нужно зарегистрироваться в боте. Напишите боту в личные сообщения для регистрации.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Определяем роль пользователя в чате
+    let userRole = 'участник';
+
+    try {
+      // Проверяем статус в Telegram
+      const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+      
+      if (chatMember.status === 'creator') {
+        userRole = 'создатель';
+      } else if (chatMember.status === 'administrator') {
+        userRole = 'администратор Telegram';
+      } else {
+        // Проверяем админов бота
+        const isAdmin = await storage.isChatAdmin(chatId, userId);
+        if (isAdmin) {
+          userRole = 'админ';
+        } else {
+          // Проверяем пользовательские роли
+          const userRoles = await storage.getUserRoles(chatId, userId);
+          if (userRoles.length > 0) {
+            userRole = userRoles.map(role => role.displayName).join(', ');
+          }
+        }
+      }
+    } catch (error) {
+      log(`Error getting user chat status: ${error}`);
+      // Если не можем получить статус из Telegram, проверяем только наши данные
+      const isAdmin = await storage.isChatAdmin(chatId, userId);
+      if (isAdmin) {
+        userRole = 'админ';
+      } else {
+        const userRoles = await storage.getUserRoles(chatId, userId);
+        if (userRoles.length > 0) {
+          userRole = userRoles.map(role => role.displayName).join(', ');
+        }
+      }
+    }
+
+    const infoText = `Вы ${user.nickname}, а в этом чате ${userRole}`;
+
+    await bot.sendMessage(chatId, infoText, {
+      reply_to_message_id: msg.message_id
+    });
+
+    log(`User info shown for ${user.nickname} in chat ${chatId}`);
+  } catch (error: any) {
+    log(`Error showing user info: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при получении информации о пользователе.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 async function handleRemoveAdmin(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
@@ -5734,6 +5812,7 @@ async function showCommands(chatId: number, user: BotUser) {
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
 • х снять админа (в ответ) - Снять администратора (только владелец)
 • х кто админ - Показать список администраторов чата
+• х кто я - Показать информацию о себе и своей роли в чате
 
 🎯 Пользовательские роли (только владелец):
 • х создать [название] - Создать пользовательскую роль
