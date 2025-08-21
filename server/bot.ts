@@ -815,12 +815,12 @@ export function setupBot() {
           // Handle role permission toggle
           else if (data.startsWith('toggle_perm_')) {
             const [, , roleId, permission] = data.split('_');
-            await toggleRolePermission(chatId, telegramId, roleId, permission);
+            await toggleRolePermission(query, chatId, telegramId, roleId, permission);
           }
           // Handle role save
           else if (data.startsWith('save_role_')) {
             const roleId = data.replace('save_role_', '');
-            await saveRoleConfiguration(chatId, telegramId, roleId);
+            await saveRoleConfiguration(query, chatId, telegramId, roleId);
           }
           // Handle subscription check
           else if (data.startsWith('check_')) {
@@ -5114,19 +5114,19 @@ async function handleRoleConfiguration(chatId: number, userId: string, roleId: s
   }
 }
 
-async function toggleRolePermission(chatId: number, userId: string, roleId: string, permission: string) {
+async function toggleRolePermission(query: any, chatId: number, userId: string, roleId: string, permission: string) {
   try {
     // Get the role from storage
     const role = await storage.getCustomRole(roleId);
     if (!role) {
-      await bot.answerCallbackQuery({query_id: '', text: 'Роль не найдена'});
+      await bot.answerCallbackQuery(query.id, {text: 'Роль не найдена'});
       return;
     }
 
     // Check if user is the owner
     const isOwner = await checkChatOwner(role.chatId, userId);
     if (!isOwner) {
-      await bot.answerCallbackQuery({query_id: '', text: 'Только владелец чата может настраивать роли'});
+      await bot.answerCallbackQuery(query.id, {text: 'Только владелец чата может настраивать роли'});
       return;
     }
 
@@ -5186,33 +5186,33 @@ async function toggleRolePermission(chatId: number, userId: string, roleId: stri
     };
 
     // Update the message
-    await bot.editMessageReplyMarkup({reply_markup: keyboard}, {
+    await bot.editMessageReplyMarkup(keyboard, {
       chat_id: chatId,
-      message_id: undefined // Will be auto-detected
+      message_id: query.message.message_id
     });
 
-    await bot.answerCallbackQuery({query_id: '', text: `Разрешение "${permission}" ${permissionIndex === -1 ? 'включено' : 'отключено'}`});
+    await bot.answerCallbackQuery(query.id, {text: `Разрешение "${permission}" ${permissionIndex === -1 ? 'включено' : 'отключено'}`});
 
     log(`Permission ${permission} toggled for role ${roleId} by user ${userId}`);
   } catch (error: any) {
     log(`Error toggling role permission: ${error}`);
-    await bot.answerCallbackQuery({query_id: '', text: 'Произошла ошибка'});
+    await bot.answerCallbackQuery(query.id, {text: 'Произошла ошибка'});
   }
 }
 
-async function saveRoleConfiguration(chatId: number, userId: string, roleId: string) {
+async function saveRoleConfiguration(query: any, chatId: number, userId: string, roleId: string) {
   try {
     // Get the role from storage
     const role = await storage.getCustomRole(roleId);
     if (!role) {
-      await bot.answerCallbackQuery({query_id: '', text: 'Роль не найдена'});
+      await bot.answerCallbackQuery(query.id, {text: 'Роль не найдена'});
       return;
     }
 
     // Check if user is the owner
     const isOwner = await checkChatOwner(role.chatId, userId);
     if (!isOwner) {
-      await bot.answerCallbackQuery({query_id: '', text: 'Только владелец чата может настраивать роли'});
+      await bot.answerCallbackQuery(query.id, {text: 'Только владелец чата может настраивать роли'});
       return;
     }
 
@@ -5237,12 +5237,12 @@ async function saveRoleConfiguration(chatId: number, userId: string, roleId: str
       `х назначить ${role.name} @пользователь`
     );
 
-    await bot.answerCallbackQuery({query_id: '', text: 'Настройки сохранены!'});
+    await bot.answerCallbackQuery(query.id, {text: 'Настройки сохранены!'});
 
     log(`Role configuration saved for role ${roleId} by user ${userId}`);
   } catch (error: any) {
     log(`Error saving role configuration: ${error}`);
-    await bot.answerCallbackQuery({query_id: '', text: 'Произошла ошибка при сохранении'});
+    await bot.answerCallbackQuery(query.id, {text: 'Произошла ошибка при сохранении'});
   }
 }
 
