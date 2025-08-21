@@ -443,8 +443,8 @@ export function setupBot() {
           return;
         }
 
-        // Check for unban command (х розбан)
-        if (msg.reply_to_message && text.toLowerCase() === 'х розбан') {
+        // Check for unban command (х розбан / х разбан)
+        if (msg.reply_to_message && (text.toLowerCase() === 'х розбан' || text.toLowerCase() === 'х разбан')) {
           await handleUnbanCommand(msg);
           return;
         }
@@ -4131,23 +4131,65 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
     if (activeMute) {
       await storage.deactivateMute(activeMute.id);
       
-      // Restore full user permissions
+      // Restore full user permissions - try multiple approaches
+      let restored = false;
+      
+      // Method 1: Try to promote user (gives full member rights)
       try {
-        await bot.restrictChatMember(chatId, parseInt(userId), {
-          permissions: {
-            can_send_messages: true,
-            can_send_media_messages: true,
-            can_send_other_messages: true,
-            can_add_web_page_previews: true,
-            can_send_polls: true,
-            can_invite_users: true,
-            can_pin_messages: false,
-            can_change_info: false
-          }
+        await bot.promoteChatMember(chatId, parseInt(userId), {
+          can_send_messages: true,
+          can_send_media_messages: true,
+          can_send_other_messages: true,
+          can_add_web_page_previews: true,
+          can_send_polls: true,
+          can_invite_users: false,
+          can_pin_messages: false,
+          can_change_info: false,
+          can_manage_topics: false
         });
-        log(`User ${userId} unmuted - permissions restored in chat ${chatId}`);
+        log(`User ${userId} auto-unmuted via promote - permissions fully restored in chat ${chatId}`);
+        restored = true;
       } catch (error) {
-        log(`Could not restore user permissions: ${error}`);
+        log(`Auto-unmute promote method failed: ${error}`);
+      }
+      
+      // Method 2: If promote failed, try ban and immediately unban to reset status
+      if (!restored) {
+        try {
+          await bot.banChatMember(chatId, parseInt(userId));
+          await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
+          await bot.unbanChatMember(chatId, parseInt(userId));
+          log(`User ${userId} auto-unmuted via ban/unban reset - permissions restored in chat ${chatId}`);
+          restored = true;
+        } catch (error) {
+          log(`Auto-unmute ban/unban method failed: ${error}`);
+        }
+      }
+      
+      // Method 3: Final fallback - restrict with all permissions enabled
+      if (!restored) {
+        try {
+          await bot.restrictChatMember(chatId, parseInt(userId), {
+            permissions: {
+              can_send_messages: true,
+              can_send_media_messages: true,
+              can_send_other_messages: true,
+              can_add_web_page_previews: true,
+              can_send_polls: true,
+              can_invite_users: true,
+              can_pin_messages: false,
+              can_change_info: false
+            }
+          });
+          log(`User ${userId} auto-unmuted via restrict - permissions restored in chat ${chatId}`);
+          restored = true;
+        } catch (error) {
+          log(`Auto-unmute restrict method failed: ${error}`);
+        }
+      }
+      
+      if (!restored) {
+        log(`Could not auto-restore user permissions for ${userId} - all methods failed`);
       }
       
       await bot.sendMessage(chatId, `${username} может снова общаться в чате`);
@@ -4841,23 +4883,65 @@ async function handleUnmuteCommand(msg: any) {
     // Deactivate mute
     await storage.deactivateMute(activeMute.id);
     
-    // Restore full user permissions
+    // Restore full user permissions - try multiple approaches
+    let restored = false;
+    
+    // Method 1: Try to promote user (gives full member rights)
     try {
-      await bot.restrictChatMember(chatId, parseInt(targetUserId), {
-        permissions: {
-          can_send_messages: true,
-          can_send_media_messages: true,
-          can_send_other_messages: true,
-          can_add_web_page_previews: true,
-          can_send_polls: true,
-          can_invite_users: true,
-          can_pin_messages: false,
-          can_change_info: false
-        }
+      await bot.promoteChatMember(chatId, parseInt(targetUserId), {
+        can_send_messages: true,
+        can_send_media_messages: true,
+        can_send_other_messages: true,
+        can_add_web_page_previews: true,
+        can_send_polls: true,
+        can_invite_users: false,
+        can_pin_messages: false,
+        can_change_info: false,
+        can_manage_topics: false
       });
-      log(`User ${targetUserId} unmuted - permissions restored in chat ${chatId}`);
+      log(`User ${targetUserId} unmuted via promote - permissions fully restored in chat ${chatId}`);
+      restored = true;
     } catch (error) {
-      log(`Could not restore user permissions: ${error}`);
+      log(`Promote method failed: ${error}`);
+    }
+    
+    // Method 2: If promote failed, try ban and immediately unban to reset status
+    if (!restored) {
+      try {
+        await bot.banChatMember(chatId, parseInt(targetUserId));
+        await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
+        await bot.unbanChatMember(chatId, parseInt(targetUserId));
+        log(`User ${targetUserId} unmuted via ban/unban reset - permissions restored in chat ${chatId}`);
+        restored = true;
+      } catch (error) {
+        log(`Ban/unban method failed: ${error}`);
+      }
+    }
+    
+    // Method 3: Final fallback - restrict with all permissions enabled
+    if (!restored) {
+      try {
+        await bot.restrictChatMember(chatId, parseInt(targetUserId), {
+          permissions: {
+            can_send_messages: true,
+            can_send_media_messages: true,
+            can_send_other_messages: true,
+            can_add_web_page_previews: true,
+            can_send_polls: true,
+            can_invite_users: true,
+            can_pin_messages: false,
+            can_change_info: false
+          }
+        });
+        log(`User ${targetUserId} unmuted via restrict - permissions restored in chat ${chatId}`);
+        restored = true;
+      } catch (error) {
+        log(`Restrict method failed: ${error}`);
+      }
+    }
+    
+    if (!restored) {
+      log(`Could not restore user permissions for ${targetUserId} - all methods failed`);
     }
 
     const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
@@ -5051,7 +5135,7 @@ async function showCommands(chatId: number, user: BotUser) {
 • х снять мут (в ответ) - Снять мут с пользователя
 • х размут (в ответ) - Снять мут с пользователя
 • х бан (в ответ) - Заблокировать пользователя в чате (только владелец)
-• х розбан (в ответ) - Разблокировать пользователя в чате (только владелец)
+• х розбан / х разбан (в ответ) - Разблокировать пользователя в чате (только владелец)
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
 • х снять админа (в ответ) - Снять администратора (только владелец)
 • х кто админ - Показать список администраторов чата

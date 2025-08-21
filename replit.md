@@ -28,14 +28,27 @@ Telegram bot for creating a dynamic social ecosystem with clan system, user acti
   - `х размут` - Remove mute from user  
   - Both commands work identically and can be used by moderators/admins
   
+- **Enhanced Unmute Function**:
+  - Improved permission restoration with multiple fallback methods
+  - Method 1: Promote user to restore full member rights
+  - Method 2: Ban/unban reset to clear restriction status
+  - Method 3: Restrict with all permissions enabled as fallback
+  - Ensures mute restrictions are fully removed
+
+- **Unban Command Variants**:
+  - Added support for both `х розбан` and `х разбан` commands
+  - Both variants work identically for user convenience
+  
 - **Updated Help System**:
   - Added new unmute commands to help text
   - Clarified that ban/unban are owner-only
   - Updated descriptions to reflect mute behavior changes
+  - Added both unban command variants
 
 ### API Compatibility
 - Fixed `restrictChatMember` calls to use new Telegram Bot API format
 - All permission restrictions now use the `permissions` object structure
+- Enhanced permission restoration for better reliability
 
 ## User Preferences
 - Language: Russian
