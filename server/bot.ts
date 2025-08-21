@@ -504,6 +504,12 @@ export function setupBot() {
           return;
         }
 
+        // Check for role configuration command (х настроить роль [название])
+        if (text.toLowerCase().match(/^х\s+настроить\s+роль\s+/)) {
+          await handleRoleConfigurationCommand(msg);
+          return;
+        }
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -827,12 +833,12 @@ export function setupBot() {
           // Handle role permission toggle
           else if (data.startsWith('toggle_perm_')) {
             const [, , roleId, permission] = data.split('_');
-            await toggleRolePermission(query, Number(chatId), telegramId, roleId, permission);
+            await toggleRolePermission(callbackQuery, Number(chatId), telegramId, roleId, permission);
           }
           // Handle role save
           else if (data.startsWith('save_role_')) {
             const roleId = data.replace('save_role_', '');
-            await saveRoleConfiguration(query, Number(chatId), telegramId, roleId);
+            await saveRoleConfiguration(callbackQuery, Number(chatId), telegramId, roleId);
           }
           // Handle subscription check
           else if (data.startsWith('check_')) {
@@ -5140,19 +5146,155 @@ async function handleRoleConfiguration(chatId: number, userId: string, roleId: s
   }
 }
 
-async function toggleRolePermission(query: any, chatId: number, userId: string, roleId: string, permission: string) {
+async function handleRoleConfigurationCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const text = msg.text || '';
+
+    if (!ownerId) {
+      return;
+    }
+
+    // Check if user is chat owner (only owner can configure roles)
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может настраивать роли!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse role name from command: х настроить роль модер
+    const roleMatch = text.match(/^х\s+настроить\s+роль\s+(.+)$/i);
+    if (!roleMatch) {
+      await bot.sendMessage(chatId, 'Неверный формат команды!\n\nИспользуйте: х настроить роль [название роли]\n\nПример: х настроить роль модер', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const roleName = roleMatch[1].trim().toLowerCase();
+
+    // Check if role exists
+    const role = await storage.getCustomRoleByName(chatId, roleName);
+    if (!role) {
+      await bot.sendMessage(chatId, `Роль "${roleName}" не найдена в этом чате!\n\nИспользуйте команду "х создать ${roleName}" для создания роли.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Send inline button to redirect owner to bot for configuration
+    const inlineKeyboard = {
+      inline_keyboard: [[
+        {
+          text: 'Настроить роль 🎯',
+          url: `https://t.me/BPMclanWR_bot?start=configure_role_${role.id}`
+        }
+      ]]
+    };
+
+    await bot.sendMessage(chatId, 
+      `🎯 Настройка роли "${role.displayName}"\n\n` +
+      `Нажмите кнопку ниже для настройки прав доступа:`, 
+      {
+        reply_to_message_id: msg.message_id,
+        reply_markup: inlineKeyboard
+      }
+    );
+
+    log(`Role configuration command used for role "${roleName}" in chat ${chatId} by ${ownerId}`);
+  } catch (error: any) {
+    log(`Error handling role configuration command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при настройке роли.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleRoleDelete(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const text = msg.text || '';
+
+    if (!ownerId) {
+      return;
+    }
+
+    // Check if user is chat owner (only owner can delete roles)
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может удалять роли!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse role name from command: х удалить роль модер
+    const roleMatch = text.match(/^х\s+удалить\s+роль\s+(.+)$/i);
+    if (!roleMatch) {
+      await bot.sendMessage(chatId, 'Неверный формат команды!\n\nИспользуйте: х удалить роль [название роли]\n\nПример: х удалить роль модер', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const roleName = roleMatch[1].trim().toLowerCase();
+
+    // Check if role exists
+    const role = await storage.getCustomRoleByName(chatId, roleName);
+    if (!role) {
+      await bot.sendMessage(chatId, `Роль "${roleName}" не найдена в этом чате!`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Get role assignments count
+    const assignments = await storage.getRoleAssignments(role.id);
+    const assignmentsCount = assignments.length;
+
+    // Delete the role
+    const deleted = await storage.deleteCustomRole(role.id);
+    
+    if (deleted) {
+      await bot.sendMessage(chatId, 
+        `✅ Роль "${role.displayName}" успешно удалена!` +
+        (assignmentsCount > 0 ? `\n\n📊 Было удалено ${assignmentsCount} назначений этой роли.` : ''), 
+        {
+          reply_to_message_id: msg.message_id
+        }
+      );
+
+      log(`Custom role "${roleName}" deleted in chat ${chatId} by ${ownerId}, ${assignmentsCount} assignments removed`);
+    } else {
+      await bot.sendMessage(chatId, `❌ Ошибка при удалении роли "${roleName}".`, {
+        reply_to_message_id: msg.message_id
+      });
+    }
+  } catch (error: any) {
+    log(`Error deleting custom role: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при удалении роли.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function toggleRolePermission(callbackQuery: any, chatId: number, userId: string, roleId: string, permission: string) {
   try {
     // Get the role from storage
     const role = await storage.getCustomRole(roleId);
     if (!role) {
-      await bot.answerCallbackQuery(query.id, {text: 'Роль не найдена'});
+      await bot.answerCallbackQuery(callbackQuery.id, {text: 'Роль не найдена'});
       return;
     }
 
     // Check if user is the owner
     const isOwner = await checkChatOwner(role.chatId, userId);
     if (!isOwner) {
-      await bot.answerCallbackQuery(query.id, {text: 'Только владелец чата может настраивать роли'});
+      await bot.answerCallbackQuery(callbackQuery.id, {text: 'Только владелец чата может настраивать роли'});
       return;
     }
 
@@ -5204,31 +5346,31 @@ async function toggleRolePermission(query: any, chatId: number, userId: string, 
     // Update the message
     await bot.editMessageReplyMarkup(keyboard, {
       chat_id: chatId,
-      message_id: query.message.message_id
+      message_id: callbackQuery.message.message_id
     });
 
-    await bot.answerCallbackQuery(query.id, {text: `Разрешение "${permission}" ${permissionIndex === -1 ? 'включено' : 'отключено'}`});
+    await bot.answerCallbackQuery(callbackQuery.id, {text: `Разрешение "${permission}" ${permissionIndex === -1 ? 'включено' : 'отключено'}`});
 
     log(`Permission ${permission} toggled for role ${roleId} by user ${userId}`);
   } catch (error: any) {
     log(`Error toggling role permission: ${error}`);
-    await bot.answerCallbackQuery(query.id, {text: 'Произошла ошибка'});
+    await bot.answerCallbackQuery(callbackQuery.id, {text: 'Произошла ошибка'});
   }
 }
 
-async function saveRoleConfiguration(query: any, chatId: number, userId: string, roleId: string) {
+async function saveRoleConfiguration(callbackQuery: any, chatId: number, userId: string, roleId: string) {
   try {
     // Get the role from storage
     const role = await storage.getCustomRole(roleId);
     if (!role) {
-      await bot.answerCallbackQuery(query.id, {text: 'Роль не найдена'});
+      await bot.answerCallbackQuery(callbackQuery.id, {text: 'Роль не найдена'});
       return;
     }
 
     // Check if user is the owner
     const isOwner = await checkChatOwner(role.chatId, userId);
     if (!isOwner) {
-      await bot.answerCallbackQuery(query.id, {text: 'Только владелец чата может настраивать роли'});
+      await bot.answerCallbackQuery(callbackQuery.id, {text: 'Только владелец чата может настраивать роли'});
       return;
     }
 
@@ -5237,9 +5379,7 @@ async function saveRoleConfiguration(query: any, chatId: number, userId: string,
       ? permissions.map(p => {
           switch(p) {
             case 'mute': return 'Мут';
-            case 'unmute': return 'Снятие мута';
-            case 'delete_messages': return 'Удаление сообщений';
-            case 'warn_users': return 'Предупреждения';
+            case 'ban': return 'Бан';
             case 'manage_ads': return 'Управление рекламой';
             default: return p;
           }
@@ -5253,12 +5393,12 @@ async function saveRoleConfiguration(query: any, chatId: number, userId: string,
       `х назначить ${role.name} @пользователь`
     );
 
-    await bot.answerCallbackQuery(query.id, {text: 'Настройки сохранены!'});
+    await bot.answerCallbackQuery(callbackQuery.id, {text: 'Настройки сохранены!'});
 
     log(`Role configuration saved for role ${roleId} by user ${userId}`);
   } catch (error: any) {
     log(`Error saving role configuration: ${error}`);
-    await bot.answerCallbackQuery(query.id, {text: 'Произошла ошибка при сохранении'});
+    await bot.answerCallbackQuery(callbackQuery.id, {text: 'Произошла ошибка при сохранении'});
   }
 }
 
@@ -5558,7 +5698,9 @@ async function showCommands(chatId: number, user: BotUser) {
 
 🎯 Пользовательские роли (только владелец):
 • х создать [название] - Создать пользовательскую роль
+• х настроить роль [название] - Настроить права доступа роли
 • х назначить [роль] (в ответ) - Назначить роль пользователю
+• х удалить роль [название] - Удалить пользовательскую роль
 
 👑 Управление создателем (только владелец):
 • х скрыть создателя - Скрыть создателя из списка админов
