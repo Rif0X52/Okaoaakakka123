@@ -820,7 +820,7 @@ export function setupBot() {
           // Handle role save
           else if (data.startsWith('save_role_')) {
             const roleId = data.replace('save_role_', '');
-            await saveRoleConfiguration(query, chatId, telegramId, roleId);
+            await saveRoleConfiguration(query, Number(chatId), telegramId, roleId);
           }
           // Handle subscription check
           else if (data.startsWith('check_')) {
@@ -3843,9 +3843,11 @@ async function handleMuteCommand(msg: any) {
     const durationText = muteMatch[1].trim();
     const reason = muteMatch[2].trim() || 'Не указана';
 
-    // Check if moderator has rights
+    // Check if moderator has rights (moderator rights OR custom role with mute permission)
     const hasRights = await checkModeratorRights(chatId, moderatorId);
-    if (!hasRights) {
+    const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'mute');
+    
+    if (!hasRights && !hasRolePermission) {
       await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
         reply_to_message_id: msg.message_id
       });
@@ -4102,6 +4104,28 @@ async function handleRemoveAdmin(msg: any) {
     await bot.sendMessage(msg.chat.id, 'Произошла ошибка при снятии администратора.', {
       reply_to_message_id: msg.message_id
     });
+  }
+}
+
+async function checkCustomRolePermission(chatId: string, userId: string, permission: string): Promise<boolean> {
+  try {
+    // Get user's role assignments for this chat
+    const assignments = await storage.getRoleAssignmentsByUser(userId, chatId);
+    
+    for (const assignment of assignments) {
+      const role = await storage.getCustomRole(assignment.roleId);
+      if (role && role.isActive) {
+        const permissions = JSON.parse(role.permissions || '[]');
+        if (permissions.includes(permission)) {
+          return true;
+        }
+      }
+    }
+    
+    return false;
+  } catch (error) {
+    log(`Error checking custom role permission: ${error}`);
+    return false;
   }
 }
 
@@ -4787,10 +4811,12 @@ async function handleBanCommand(msg: any) {
       return;
     }
 
-    // Check if user is chat owner (only owner can ban)
+    // Check if user is chat owner OR has ban permission through custom role
     const isOwner = await checkChatOwner(chatId, moderatorId);
-    if (!isOwner) {
-      await bot.sendMessage(chatId, 'Только владелец чата может банить пользователей!', {
+    const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'ban');
+    
+    if (!isOwner && !hasRolePermission) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
         reply_to_message_id: msg.message_id
       });
       return;
@@ -5060,22 +5086,12 @@ async function handleRoleConfiguration(chatId: number, userId: string, roleId: s
           {
             text: permissions.includes('mute') ? '✅ Мут' : '❌ Мут',
             callback_data: `toggle_perm_${roleId}_mute`
-          },
-          {
-            text: permissions.includes('unmute') ? '✅ Снятие мута' : '❌ Снятие мута',
-            callback_data: `toggle_perm_${roleId}_unmute`
           }
         ],
         [
           {
-            text: permissions.includes('delete_messages') ? '✅ Удаление сообщений' : '❌ Удаление сообщений',
-            callback_data: `toggle_perm_${roleId}_delete_messages`
-          }
-        ],
-        [
-          {
-            text: permissions.includes('warn_users') ? '✅ Предупреждения' : '❌ Предупреждения',
-            callback_data: `toggle_perm_${roleId}_warn_users`
+            text: permissions.includes('ban') ? '✅ Бан' : '❌ Бан',
+            callback_data: `toggle_perm_${roleId}_ban`
           }
         ],
         [
@@ -5096,11 +5112,9 @@ async function handleRoleConfiguration(chatId: number, userId: string, roleId: s
     await bot.sendMessage(chatId, 
       `🎯 Настройка роли "${role.displayName}"\n\n` +
       `Выберите разрешения для этой роли:\n\n` +
-      `• Мут - возможность мутить пользователей\n` +
-      `• Снятие мута - возможность снимать мут\n` +
-      `• Удаление сообщений - удаление любых сообщений\n` +
-      `• Предупреждения - выдача предупреждений\n` +
-      `• Управление рекламой - включение/отключение рекламы\n\n` +
+      `• Мут - команды "х мут" и "х размут"\n` +
+      `• Бан - команды "х бан" и "х разбан"\n` +
+      `• Управление рекламой - команды "х отключить рекламу" и "х включить рекламу"\n\n` +
       `Нажмите на кнопки для включения/отключения разрешений:`,
       {
         reply_markup: keyboard
@@ -5152,22 +5166,12 @@ async function toggleRolePermission(query: any, chatId: number, userId: string, 
           {
             text: permissions.includes('mute') ? '✅ Мут' : '❌ Мут',
             callback_data: `toggle_perm_${roleId}_mute`
-          },
-          {
-            text: permissions.includes('unmute') ? '✅ Снятие мута' : '❌ Снятие мута',
-            callback_data: `toggle_perm_${roleId}_unmute`
           }
         ],
         [
           {
-            text: permissions.includes('delete_messages') ? '✅ Удаление сообщений' : '❌ Удаление сообщений',
-            callback_data: `toggle_perm_${roleId}_delete_messages`
-          }
-        ],
-        [
-          {
-            text: permissions.includes('warn_users') ? '✅ Предупреждения' : '❌ Предупреждения',
-            callback_data: `toggle_perm_${roleId}_warn_users`
+            text: permissions.includes('ban') ? '✅ Бан' : '❌ Бан',
+            callback_data: `toggle_perm_${roleId}_ban`
           }
         ],
         [
@@ -5256,9 +5260,11 @@ async function handleUnmuteCommand(msg: any) {
       return;
     }
 
-    // Check if moderator has rights
+    // Check if moderator has rights (moderator rights OR custom role with mute permission)
     const hasRights = await checkModeratorRights(chatId, moderatorId);
-    if (!hasRights) {
+    const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'mute');
+    
+    if (!hasRights && !hasRolePermission) {
       await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
         reply_to_message_id: msg.message_id
       });
@@ -5371,20 +5377,24 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
     log(`Anti-spam toggle: User ${userId}, isBotAdmin: ${isBotAdmin}`);
 
     if (!isBotAdmin) {
-      // If not bot admin, check if user is chat owner
-      try {
-        const chatMember = await bot.getChatMember(chatId, parseInt(userId));
-        if (chatMember.status !== 'creator') {
-          await bot.sendMessage(chatId, 'Только владелец чата или администратор бота может управлять настройками модерации.', {
+      // If not bot admin, check if user is chat owner OR has manage_ads permission
+      const hasRolePermission = await checkCustomRolePermission(chatId, userId, 'manage_ads');
+      
+      if (!hasRolePermission) {
+        try {
+          const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+          if (chatMember.status !== 'creator') {
+            await bot.sendMessage(chatId, 'У вас нет прав для управления настройками рекламы.', {
+              reply_to_message_id: msg.message_id
+            });
+            return;
+          }
+        } catch (error) {
+          await bot.sendMessage(chatId, 'Ошибка при проверке прав доступа.', {
             reply_to_message_id: msg.message_id
           });
           return;
         }
-      } catch (error) {
-        await bot.sendMessage(chatId, 'Ошибка при проверке прав доступа.', {
-          reply_to_message_id: msg.message_id
-        });
-        return;
       }
     }
 

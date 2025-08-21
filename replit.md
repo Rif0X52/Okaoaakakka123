@@ -13,6 +13,24 @@ Telegram bot for creating a dynamic social ecosystem with clan system, user acti
 
 ## Recent Changes (August 21, 2025)
 
+### Custom Role System Implementation
+- **Complete Role Management System**:
+  - Custom roles with configurable permissions (mute, ban, manage_ads)
+  - Inline button interface for role configuration via @BPMclanWR_bot
+  - Simplified permission system focusing on essential moderation commands
+  - Role assignment system with "х назначить [роль] @пользователь" command
+  
+- **Permission Integration**:
+  - All moderation commands now check both traditional moderator rights AND custom role permissions
+  - Mute commands work with both built-in moderators and users with "mute" permission
+  - Ban commands work with chat owners and users with "ban" permission 
+  - Ad management commands work with owners and users with "manage_ads" permission
+  
+- **Interactive Role Configuration**:
+  - Fixed callback query handling for smooth button interactions
+  - Real-time feedback when toggling permissions (✅/❌ status display)
+  - Proper integration with Telegram Bot API for permission management
+
 ### Moderation System Updates
 - **Mute Function Enhanced**: 
   - Now automatically deletes messages from muted users
