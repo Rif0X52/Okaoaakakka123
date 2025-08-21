@@ -510,6 +510,12 @@ export function setupBot() {
           return;
         }
 
+        // Check for role settings command (х настроить [название роли])
+        if (text.toLowerCase().match(/^х\s+настроить\s+/)) {
+          await handleRoleSettingsCommand(msg);
+          return;
+        }
+
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -4016,6 +4022,9 @@ async function handleShowAdmins(msg: any) {
     // Получаем админов, назначенных ботом
     const botAdmins = await storage.getAllChatAdmins(chatId);
 
+    // Получаем всех пользователей с ролями
+    const allRoleAssignments = await storage.getRoleAssignmentsByChat(chatId);
+
     let adminText = 'Администраторы чата:\n\n';
 
     // Показываем создателя или фейкового создателя
@@ -4055,7 +4064,45 @@ async function handleShowAdmins(msg: any) {
           adminText += `${displayName}\n`;
         }
       }
-    } else {
+    }
+
+    // Показываем пользователей с ролями
+    if (allRoleAssignments.length > 0) {
+      const roleUsers = new Map();
+      
+      for (const assignment of allRoleAssignments) {
+        const role = await storage.getCustomRole(assignment.roleId);
+        if (role) {
+          if (!roleUsers.has(assignment.userId)) {
+            roleUsers.set(assignment.userId, []);
+          }
+          roleUsers.get(assignment.userId).push(role.displayName);
+        }
+      }
+
+      if (roleUsers.size > 0) {
+        if (botAdmins.length > 0) {
+          adminText += '\n';
+        }
+        adminText += 'Роли:\n';
+        
+        for (const [userId, roles] of roleUsers.entries()) {
+          try {
+            const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+            const user = chatMember.user;
+            const displayName = user.username ? `@${user.username}` : user.first_name;
+            adminText += `${displayName} - ${roles.join(', ')}\n`;
+          } catch (error) {
+            // Если не удается получить информацию из Telegram, берем из наших пользователей
+            const botUser = await storage.getBotUserByTelegramId(userId);
+            const displayName = botUser?.nickname || 'Неизвестный пользователь';
+            adminText += `${displayName} - ${roles.join(', ')}\n`;
+          }
+        }
+      }
+    }
+
+    if (botAdmins.length === 0 && allRoleAssignments.length === 0) {
       adminText += 'Других админов нет.';
     }
 
@@ -5213,6 +5260,73 @@ async function handleRoleConfigurationCommand(msg: any) {
   }
 }
 
+async function handleRoleSettingsCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const ownerId = msg.from?.id.toString();
+    const text = msg.text || '';
+
+    if (!ownerId) {
+      return;
+    }
+
+    // Check if user is chat owner (only owner can configure roles)
+    const isOwner = await checkChatOwner(chatId, ownerId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может настраивать роли!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse role name from command: х настроить модер
+    const roleMatch = text.match(/^х\s+настроить\s+(.+)$/i);
+    if (!roleMatch) {
+      await bot.sendMessage(chatId, 'Неверный формат команды!\n\nИспользуйте: х настроить [название роли]\n\nПример: х настроить модер', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const roleName = roleMatch[1].trim().toLowerCase();
+
+    // Check if role exists
+    const role = await storage.getCustomRoleByName(chatId, roleName);
+    if (!role) {
+      await bot.sendMessage(chatId, `Роль "${roleName}" не найдена в этом чате!\n\nИспользуйте команду "х создать ${roleName}" для создания роли.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Send inline button to redirect owner to bot for configuration
+    const inlineKeyboard = {
+      inline_keyboard: [[
+        {
+          text: 'Изменить настройки роли 🎯',
+          url: `https://t.me/BPMclanWR_bot?start=configure_role_${role.id}`
+        }
+      ]]
+    };
+
+    await bot.sendMessage(chatId, 
+      `🎯 Изменение настроек роли "${role.displayName}"\n\n` +
+      `Нажмите кнопку ниже для изменения прав доступа:`, 
+      {
+        reply_to_message_id: msg.message_id,
+        reply_markup: inlineKeyboard
+      }
+    );
+
+    log(`Role settings command used for role "${roleName}" in chat ${chatId} by ${ownerId}`);
+  } catch (error: any) {
+    log(`Error handling role settings command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при изменении настроек роли.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 async function handleRoleDelete(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
@@ -5423,17 +5537,11 @@ async function handleUnmuteCommand(msg: any) {
       return;
     }
 
-    // Check if user is actually muted
+    // Deactivate mute if exists
     const activeMute = await storage.getActiveMute(chatId, targetUserId);
-    if (!activeMute) {
-      await bot.sendMessage(chatId, 'Пользователь не замучен!', {
-        reply_to_message_id: msg.message_id
-      });
-      return;
+    if (activeMute) {
+      await storage.deactivateMute(activeMute.id);
     }
-
-    // Deactivate mute
-    await storage.deactivateMute(activeMute.id);
     
     // Restore full user permissions - try multiple approaches
     let restored = false;
@@ -5531,22 +5639,13 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
     if (!isBotAdmin) {
       // If not bot admin, check if user is chat owner OR has manage_ads permission
       const hasRolePermission = await checkCustomRolePermission(chatId, userId, 'manage_ads');
+      const isOwner = await checkChatOwner(chatId, userId);
       
-      if (!hasRolePermission) {
-        try {
-          const chatMember = await bot.getChatMember(chatId, parseInt(userId));
-          if (chatMember.status !== 'creator') {
-            await bot.sendMessage(chatId, 'У вас нет прав для управления настройками рекламы.', {
-              reply_to_message_id: msg.message_id
-            });
-            return;
-          }
-        } catch (error) {
-          await bot.sendMessage(chatId, 'Ошибка при проверке прав доступа.', {
-            reply_to_message_id: msg.message_id
-          });
-          return;
-        }
+      if (!hasRolePermission && !isOwner) {
+        await bot.sendMessage(chatId, 'У вас нет прав для управления настройками рекламы.', {
+          reply_to_message_id: msg.message_id
+        });
+        return;
       }
     }
 

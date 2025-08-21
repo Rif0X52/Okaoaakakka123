@@ -1474,6 +1474,16 @@ export class FileStorage implements IStorage {
     return this.roleAssignments.filter(assignment => assignment.roleId === roleId);
   }
 
+  async getRoleAssignmentsByChat(chatId: string): Promise<any[]> {
+    return this.roleAssignments.filter(assignment => assignment.chatId === chatId);
+  }
+
+  async getRoleAssignmentsByUser(userId: string, chatId: string): Promise<any[]> {
+    return this.roleAssignments.filter(assignment => 
+      assignment.userId === userId && assignment.chatId === chatId
+    );
+  }
+
   async hasRole(chatId: string, userId: string, roleName: string): Promise<boolean> {
     const userRoles = await this.getUserRoles(chatId, userId);
     return userRoles.some(role => role.name === roleName);
