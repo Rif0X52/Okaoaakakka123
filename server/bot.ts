@@ -277,6 +277,13 @@ export function setupBot() {
         }
       }
 
+      // Handle role configuration parameter
+      if (referralCode && referralCode.startsWith('configure_role_')) {
+        const roleId = referralCode.replace('configure_role_', '');
+        await handleRoleConfiguration(chatId, telegramId, roleId);
+        return;
+      }
+
       if (user.isRegistered) {
         // Show main menu for registered users
         await showMainMenu(chatId, user.nickname);
@@ -804,6 +811,16 @@ export function setupBot() {
           else if (data.startsWith('subscribe_')) {
             const taskId = data.replace('subscribe_', '');
             await subscribeToTask(chatId, user, taskId);
+          }
+          // Handle role permission toggle
+          else if (data.startsWith('toggle_perm_')) {
+            const [, , roleId, permission] = data.split('_');
+            await toggleRolePermission(chatId, telegramId, roleId, permission);
+          }
+          // Handle role save
+          else if (data.startsWith('save_role_')) {
+            const roleId = data.replace('save_role_', '');
+            await saveRoleConfiguration(chatId, telegramId, roleId);
           }
           // Handle subscription check
           else if (data.startsWith('check_')) {
@@ -4865,7 +4882,7 @@ async function handleCreateCustomRole(msg: any) {
       inline_keyboard: [[
         {
           text: 'Настроить роль 🎯',
-          url: `https://t.me/your_bot_username?start=configure_role_${role.id}`
+          url: `https://t.me/Hamyafka_bot?start=configure_role_${role.id}`
         }
       ]]
     };
@@ -5016,6 +5033,216 @@ async function handleUnbanCommand(msg: any) {
     await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды разбана.', {
       reply_to_message_id: msg.message_id
     });
+  }
+}
+
+async function handleRoleConfiguration(chatId: number, userId: string, roleId: string) {
+  try {
+    // Get the role from storage
+    const role = await storage.getCustomRole(roleId);
+    if (!role) {
+      await bot.sendMessage(chatId, 'Роль не найдена или была удалена.');
+      return;
+    }
+
+    // Check if the user is the owner of the chat where the role was created
+    const isOwner = await checkChatOwner(role.chatId, userId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может настраивать роли.');
+      return;
+    }
+
+    // Show role configuration menu with inline keyboard
+    const permissions = JSON.parse(role.permissions || '[]');
+    const keyboard = {
+      inline_keyboard: [
+        [
+          {
+            text: permissions.includes('mute') ? '✅ Мут' : '❌ Мут',
+            callback_data: `toggle_perm_${roleId}_mute`
+          },
+          {
+            text: permissions.includes('unmute') ? '✅ Снятие мута' : '❌ Снятие мута',
+            callback_data: `toggle_perm_${roleId}_unmute`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('delete_messages') ? '✅ Удаление сообщений' : '❌ Удаление сообщений',
+            callback_data: `toggle_perm_${roleId}_delete_messages`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('warn_users') ? '✅ Предупреждения' : '❌ Предупреждения',
+            callback_data: `toggle_perm_${roleId}_warn_users`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('manage_ads') ? '✅ Управление рекламой' : '❌ Управление рекламой',
+            callback_data: `toggle_perm_${roleId}_manage_ads`
+          }
+        ],
+        [
+          {
+            text: '✅ Сохранить настройки',
+            callback_data: `save_role_${roleId}`
+          }
+        ]
+      ]
+    };
+
+    await bot.sendMessage(chatId, 
+      `🎯 Настройка роли "${role.displayName}"\n\n` +
+      `Выберите разрешения для этой роли:\n\n` +
+      `• Мут - возможность мутить пользователей\n` +
+      `• Снятие мута - возможность снимать мут\n` +
+      `• Удаление сообщений - удаление любых сообщений\n` +
+      `• Предупреждения - выдача предупреждений\n` +
+      `• Управление рекламой - включение/отключение рекламы\n\n` +
+      `Нажмите на кнопки для включения/отключения разрешений:`,
+      {
+        reply_markup: keyboard
+      }
+    );
+
+    log(`Role configuration shown for role ${roleId} to user ${userId}`);
+  } catch (error: any) {
+    log(`Error in role configuration: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке настроек роли.');
+  }
+}
+
+async function toggleRolePermission(chatId: number, userId: string, roleId: string, permission: string) {
+  try {
+    // Get the role from storage
+    const role = await storage.getCustomRole(roleId);
+    if (!role) {
+      await bot.answerCallbackQuery({query_id: '', text: 'Роль не найдена'});
+      return;
+    }
+
+    // Check if user is the owner
+    const isOwner = await checkChatOwner(role.chatId, userId);
+    if (!isOwner) {
+      await bot.answerCallbackQuery({query_id: '', text: 'Только владелец чата может настраивать роли'});
+      return;
+    }
+
+    // Toggle permission
+    const permissions = JSON.parse(role.permissions || '[]');
+    const permissionIndex = permissions.indexOf(permission);
+    
+    if (permissionIndex === -1) {
+      permissions.push(permission);
+    } else {
+      permissions.splice(permissionIndex, 1);
+    }
+
+    // Update role in storage
+    await storage.updateCustomRole(roleId, {
+      permissions: JSON.stringify(permissions)
+    });
+
+    // Update the inline keyboard
+    const keyboard = {
+      inline_keyboard: [
+        [
+          {
+            text: permissions.includes('mute') ? '✅ Мут' : '❌ Мут',
+            callback_data: `toggle_perm_${roleId}_mute`
+          },
+          {
+            text: permissions.includes('unmute') ? '✅ Снятие мута' : '❌ Снятие мута',
+            callback_data: `toggle_perm_${roleId}_unmute`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('delete_messages') ? '✅ Удаление сообщений' : '❌ Удаление сообщений',
+            callback_data: `toggle_perm_${roleId}_delete_messages`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('warn_users') ? '✅ Предупреждения' : '❌ Предупреждения',
+            callback_data: `toggle_perm_${roleId}_warn_users`
+          }
+        ],
+        [
+          {
+            text: permissions.includes('manage_ads') ? '✅ Управление рекламой' : '❌ Управление рекламой',
+            callback_data: `toggle_perm_${roleId}_manage_ads`
+          }
+        ],
+        [
+          {
+            text: '✅ Сохранить настройки',
+            callback_data: `save_role_${roleId}`
+          }
+        ]
+      ]
+    };
+
+    // Update the message
+    await bot.editMessageReplyMarkup({reply_markup: keyboard}, {
+      chat_id: chatId,
+      message_id: undefined // Will be auto-detected
+    });
+
+    await bot.answerCallbackQuery({query_id: '', text: `Разрешение "${permission}" ${permissionIndex === -1 ? 'включено' : 'отключено'}`});
+
+    log(`Permission ${permission} toggled for role ${roleId} by user ${userId}`);
+  } catch (error: any) {
+    log(`Error toggling role permission: ${error}`);
+    await bot.answerCallbackQuery({query_id: '', text: 'Произошла ошибка'});
+  }
+}
+
+async function saveRoleConfiguration(chatId: number, userId: string, roleId: string) {
+  try {
+    // Get the role from storage
+    const role = await storage.getCustomRole(roleId);
+    if (!role) {
+      await bot.answerCallbackQuery({query_id: '', text: 'Роль не найдена'});
+      return;
+    }
+
+    // Check if user is the owner
+    const isOwner = await checkChatOwner(role.chatId, userId);
+    if (!isOwner) {
+      await bot.answerCallbackQuery({query_id: '', text: 'Только владелец чата может настраивать роли'});
+      return;
+    }
+
+    const permissions = JSON.parse(role.permissions || '[]');
+    const permissionText = permissions.length > 0 
+      ? permissions.map(p => {
+          switch(p) {
+            case 'mute': return 'Мут';
+            case 'unmute': return 'Снятие мута';
+            case 'delete_messages': return 'Удаление сообщений';
+            case 'warn_users': return 'Предупреждения';
+            case 'manage_ads': return 'Управление рекламой';
+            default: return p;
+          }
+        }).join(', ')
+      : 'Нет разрешений';
+
+    await bot.sendMessage(chatId, 
+      `✅ Настройки роли "${role.displayName}" сохранены!\n\n` +
+      `Разрешения: ${permissionText}\n\n` +
+      `Теперь вы можете назначать эту роль пользователям командой:\n` +
+      `х назначить ${role.name} @пользователь`
+    );
+
+    await bot.answerCallbackQuery({query_id: '', text: 'Настройки сохранены!'});
+
+    log(`Role configuration saved for role ${roleId} by user ${userId}`);
+  } catch (error: any) {
+    log(`Error saving role configuration: ${error}`);
+    await bot.answerCallbackQuery({query_id: '', text: 'Произошла ошибка при сохранении'});
   }
 }
 
