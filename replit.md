@@ -1,116 +1,58 @@
-# Telegram Бот для Монетизации Активности
+# Telegram Bot Project
 
-## Описание проекта
-Telegram бот для монетизации пользовательской активности через динамичную систему заданий, вознаграждений и социального взаимодействия.
+## Overview
+Telegram bot for creating a dynamic social ecosystem with clan system, user activity monetization, and interactive reward mechanics.
 
-## Технологии
-- TypeScript/Node.js
-- Telegram Bot API (node-telegram-bot-api)
-- PostgreSQL (через Drizzle ORM)
-- Express.js (backend API)
-- React + Vite (веб-интерфейс)
-- Файловое JSON хранилище (для JSON файлов)
+## Technologies
+- TypeScript
+- Telegram Bot API
+- JSON file storage
+- Extended clan interaction system
+- Flexible reward and penalty mechanism
+- Administrative notification system
 
-## Архитектура проекта
+## Recent Changes (August 21, 2025)
 
-### Backend (/server)
-- `bot.ts` - основная логика Telegram бота
-- `storage.ts` - интерфейс хранилища данных
-- `routes.ts` - API endpoints для веб-интерфейса
-- `notifications.ts` - система уведомлений администратора
-- `index.ts` - точка входа сервера
+### Moderation System Updates
+- **Mute Function Enhanced**: 
+  - Now automatically deletes messages from muted users
+  - Continues restricting user permissions during mute period
+  - Automatically unmutes users when time expires
+  
+- **Ban System Restricted**:
+  - Only chat owners can now use ban/unban commands
+  - Changed from moderator rights to owner-only access
+  
+- **New Unmute Commands Added**:
+  - `х снять мут` - Remove mute from user
+  - `х размут` - Remove mute from user  
+  - Both commands work identically and can be used by moderators/admins
+  
+- **Updated Help System**:
+  - Added new unmute commands to help text
+  - Clarified that ban/unban are owner-only
+  - Updated descriptions to reflect mute behavior changes
 
-### Frontend (/client/src)
-- `pages/AdminDashboard.tsx` - панель администратора
-- `App.tsx` - маршрутизация
-- Компоненты UI на основе shadcn
+### API Compatibility
+- Fixed `restrictChatMember` calls to use new Telegram Bot API format
+- All permission restrictions now use the `permissions` object structure
 
-### База данных (/shared)
-- `schema.ts` - схемы Drizzle ORM для всех таблиц
+## User Preferences
+- Language: Russian
+- Simple, everyday language preferred (non-technical)
+- Focus on functionality and user experience
 
-## Основной функционал
+## Project Architecture
+- Main bot logic in `server/bot.ts`
+- Storage interface in `server/storage.ts`
+- Command handling through text pattern matching
+- Mute system with automatic cleanup and permission management
+- Admin/owner permission hierarchy for moderation commands
 
-### Система пользователей
-- Регистрация через Telegram
-- Система никнеймов и паролей
-- Валюта "хамяфки"
-- Реферальная система
-- Ежедневные бонусы
-
-### Система заданий
-- Подписка на каналы/чаты
-- Просмотр постов
-- Реакции на посты
-- Автоматическая проверка выполнения
-- Система штрафов за отписку
-
-### Административные функции
-- Выдача хамяфков пользователям
-- Проверка балансов
-- Система уведомлений администратору
-
-## Система уведомлений администратору
-
-### Настроенные уведомления (ID: 5286005736)
-1. **Новые регистрации** - уведомления о каждом новом зарегистрированном пользователе
-2. **Создание заданий** - уведомления о всех новых рекламных заданиях
-3. **Ошибки системы** - уведомления о критических ошибках в работе бота
-4. **Создание кланов** - уведомления о создании новых кланов
-5. **Удаление кланов** - уведомления об удалении кланов
-6. **Штрафы пользователям** - уведомления о выданных штрафах
-
-### Формат уведомлений
-- 🎉 Новая регистрация: никнейм, ID, информация о рефере
-- ✅ Новое задание: создатель, тип, название, сумма
-- 🚨 Ошибка: заголовок, время, детали, ID пользователя
-- 🏰 Новый клан: создатель, название клана
-- 🗑️ Удаление клана: название, ID клана, кто удалил
-- ⚠️ Штраф: пользователь, сумма, причина
-
-## Веб-интерфейс
-
-### Админ панель (/admin)
-- Статистика пользователей и заданий
-- Список последних регистраций
-- Активные задания
-- История сообщений
-- Общий баланс хамяфков в системе
-
-## API Endpoints
-- `/api/bot-users` - управление пользователями бота
-- `/api/ad-tasks` - управление рекламными заданиями
-- `/api/messages` - история сообщений
-- `/api/chats` - информация о чатах
-- `/api/web-messages` - веб-сообщения
-
-## Файлы конфигурации
-- `BOT_TOKEN` - токен Telegram бота
-- `ADMIN_ID` - ID администратора (5286005736)
-- `DATABASE_URL` - подключение к PostgreSQL
-
-## Последние изменения
-
-### 19.08.2025
-- ✅ Добавлена система уведомлений администратору
-- ✅ Создан файл notifications.ts для централизованной отправки уведомлений
-- ✅ Настроены уведомления о регистрации пользователей
-- ✅ Настроены уведомления о создании заданий
-- ✅ Настроены уведомления об ошибках системы
-- ✅ Создана веб-панель администратора с основной статистикой
-- ✅ Добавлены API endpoints для заданий
-
-## Пользовательские предпочтения
-- Язык интерфейса: русский
-- ID администратора: 5286005736
-- Требования: полные данные об ошибках, создании заданий и регистрациях
-
-## Известные проблемы
-- Множественные ошибки компиляции в bot.ts (9 ошибок)
-- Ошибки компиляции в storage.ts (7 ошибок)
-- Проблемы с penalty checks и network errors (решается постепенно)
-
-## Планы развития
-- Исправление всех ошибок компиляции
-- Расширение веб-интерфейса
-- Добавление дополнительной аналитики
-- Оптимизация производительности системы проверок
+## Key Features
+- Clan system with bonuses and management
+- Roulette gambling system  
+- Task/advertising system
+- Moderation tools (mute, ban, admin management)
+- Anti-spam protection
+- User balance and transfer system

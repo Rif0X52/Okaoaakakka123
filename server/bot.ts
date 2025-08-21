@@ -361,10 +361,16 @@ export function setupBot() {
           // Also restrict user permissions
           try {
             await bot.restrictChatMember(chatId, parseInt(telegramId), {
-              can_send_messages: false,
-              can_send_media_messages: false,
-              can_send_other_messages: false,
-              can_add_web_page_previews: false
+              permissions: {
+                can_send_messages: false,
+                can_send_media_messages: false,
+                can_send_other_messages: false,
+                can_add_web_page_previews: false,
+                can_send_polls: false,
+                can_invite_users: false,
+                can_pin_messages: false,
+                can_change_info: false
+              }
             });
             log(`User ${telegramId} is muted - permissions restricted in chat ${chatId}`);
           } catch (error) {
@@ -440,6 +446,12 @@ export function setupBot() {
         // Check for unban command (х розбан)
         if (msg.reply_to_message && text.toLowerCase() === 'х розбан') {
           await handleUnbanCommand(msg);
+          return;
+        }
+
+        // Check for unmute commands (х снять мут, х размут)
+        if (msg.reply_to_message && (text.toLowerCase() === 'х снять мут' || text.toLowerCase() === 'х размут')) {
+          await handleUnmuteCommand(msg);
           return;
         }
 
@@ -3836,10 +3848,16 @@ async function handleMuteCommand(msg: any) {
     // Immediately restrict user permissions (but don't delete messages)
     try {
       await bot.restrictChatMember(chatId, parseInt(targetUserId), {
-        can_send_messages: false,
-        can_send_media_messages: false,
-        can_send_other_messages: false,
-        can_add_web_page_previews: false
+        permissions: {
+          can_send_messages: false,
+          can_send_media_messages: false,
+          can_send_other_messages: false,
+          can_add_web_page_previews: false,
+          can_send_polls: false,
+          can_invite_users: false,
+          can_pin_messages: false,
+          can_change_info: false
+        }
       });
       log(`User ${targetUserId} muted - permissions restricted in chat ${chatId}`);
     } catch (error) {
@@ -4116,14 +4134,16 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
       // Restore full user permissions
       try {
         await bot.restrictChatMember(chatId, parseInt(userId), {
-          can_send_messages: true,
-          can_send_media_messages: true,
-          can_send_other_messages: true,
-          can_add_web_page_previews: true,
-          can_send_polls: true,
-          can_invite_users: true,
-          can_pin_messages: false,
-          can_change_info: false
+          permissions: {
+            can_send_messages: true,
+            can_send_media_messages: true,
+            can_send_other_messages: true,
+            can_add_web_page_previews: true,
+            can_send_polls: true,
+            can_invite_users: true,
+            can_pin_messages: false,
+            can_change_info: false
+          }
         });
         log(`User ${userId} unmuted - permissions restored in chat ${chatId}`);
       } catch (error) {
@@ -4696,10 +4716,10 @@ async function handleBanCommand(msg: any) {
       return;
     }
 
-    // Check if moderator has rights
-    const hasRights = await checkModeratorRights(chatId, moderatorId);
-    if (!hasRights) {
-      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+    // Check if user is chat owner (only owner can ban)
+    const isOwner = await checkChatOwner(chatId, moderatorId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может банить пользователей!', {
         reply_to_message_id: msg.message_id
       });
       return;
@@ -4748,10 +4768,10 @@ async function handleUnbanCommand(msg: any) {
       return;
     }
 
-    // Check if moderator has rights
-    const hasRights = await checkModeratorRights(chatId, moderatorId);
-    if (!hasRights) {
-      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+    // Check if user is chat owner (only owner can unban)
+    const isOwner = await checkChatOwner(chatId, moderatorId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может разбанивать пользователей!', {
         reply_to_message_id: msg.message_id
       });
       return;
@@ -4771,11 +4791,11 @@ async function handleUnbanCommand(msg: any) {
 
     const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
     const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
-    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Владелец';
 
     await bot.sendMessage(chatId, 
       `${targetUsername} разблокирован в чате\n` +
-      `Модератор: ${moderatorName}`, 
+      `Владелец: ${moderatorName}`, 
       {
         reply_to_message_id: msg.message_id
       }
@@ -4785,6 +4805,77 @@ async function handleUnbanCommand(msg: any) {
   } catch (error: any) {
     log(`Error handling unban command: ${error}`);
     await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды разбана.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function handleUnmuteCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const moderatorId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!moderatorId || !targetUserId || moderatorId === targetUserId) {
+      return;
+    }
+
+    // Check if moderator has rights
+    const hasRights = await checkModeratorRights(chatId, moderatorId);
+    if (!hasRights) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check if user is actually muted
+    const activeMute = await storage.getActiveMute(chatId, targetUserId);
+    if (!activeMute) {
+      await bot.sendMessage(chatId, 'Пользователь не замучен!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Deactivate mute
+    await storage.deactivateMute(activeMute.id);
+    
+    // Restore full user permissions
+    try {
+      await bot.restrictChatMember(chatId, parseInt(targetUserId), {
+        permissions: {
+          can_send_messages: true,
+          can_send_media_messages: true,
+          can_send_other_messages: true,
+          can_add_web_page_previews: true,
+          can_send_polls: true,
+          can_invite_users: true,
+          can_pin_messages: false,
+          can_change_info: false
+        }
+      });
+      log(`User ${targetUserId} unmuted - permissions restored in chat ${chatId}`);
+    } catch (error) {
+      log(`Could not restore user permissions: ${error}`);
+    }
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} размучен\n` +
+      `Модератор: ${moderatorName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} manually unmuted in chat ${chatId} by ${moderatorId}`);
+  } catch (error: any) {
+    log(`Error handling unmute command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды снятия мута.', {
       reply_to_message_id: msg.message_id
     });
   }
@@ -4957,8 +5048,10 @@ async function showCommands(chatId: number, user: BotUser) {
 • х отключить рекламу - Удалять все ссылки (кроме админов)
 • х включить рекламу - Разрешить всем отправлять ссылки
 • х мут [время] [причина] (в ответ) - Заглушить пользователя
-• х бан (в ответ) - Заблокировать пользователя в чате
-• х розбан (в ответ) - Разблокировать пользователя в чате
+• х снять мут (в ответ) - Снять мут с пользователя
+• х размут (в ответ) - Снять мут с пользователя
+• х бан (в ответ) - Заблокировать пользователя в чате (только владелец)
+• х розбан (в ответ) - Разблокировать пользователя в чате (только владелец)
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
 • х снять админа (в ответ) - Снять администратора (только владелец)
 • х кто админ - Показать список администраторов чата
@@ -4973,8 +5066,11 @@ async function showCommands(chatId: number, user: BotUser) {
 • Переводы работают только при ответе на сообщение
 • Модерация удаляет ссылки и рекламу от обычных пользователей
 • Владельцы, администраторы чатов и админ бота освобождены от модерации
-• Мут блокирует все сообщения пользователя кроме команд с "х"
-• Бан полностью исключает пользователя из чата
+• Мут блокирует все сообщения пользователя и удаляет их автоматически
+• Мут автоматически снимается по истечении времени
+• Команды "х снять мут" и "х размут" позволяют снять мут досрочно
+• Бан полностью исключает пользователя из чата (только владелец)
+• Разбан возможен только для владельца чата
 • Примеры времени для мута: "30 минут", "2 часа", "1 день", "1 неделя"`;
 
   await bot.sendMessage(chatId, commandsText);
