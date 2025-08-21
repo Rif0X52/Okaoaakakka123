@@ -4177,14 +4177,16 @@ async function checkCustomRolePermission(chatId: string, userId: string, permiss
 
     for (const assignment of assignments) {
       const role = await storage.getCustomRole(assignment.roleId);
-      if (role) {
+      if (role && role.chatId === chatId) {
         const permissions = JSON.parse(role.permissions || '[]');
         if (permissions.includes(permission)) {
+          log(`User ${userId} has permission ${permission} via role ${role.name} in chat ${chatId}`);
           return true;
         }
       }
     }
 
+    log(`User ${userId} does not have permission ${permission} in chat ${chatId}`);
     return false;
   } catch (error) {
     log(`Error checking custom role permission: ${error}`);
@@ -4918,6 +4920,60 @@ async function handleBanCommand(msg: any) {
   }
 }
 
+async function handleUnbanCommand(msg: any) {
+  try {
+    const chatId = msg.chat.id.toString();
+    const moderatorId = msg.from?.id.toString();
+    const targetUserId = msg.reply_to_message?.from?.id.toString();
+
+    if (!moderatorId || !targetUserId || moderatorId === targetUserId) {
+      return;
+    }
+
+    // Check if user is chat owner OR has ban permission through custom role
+    const isOwner = await checkChatOwner(chatId, moderatorId);
+    const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'ban');
+
+    if (!isOwner && !hasRolePermission) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Unban user from chat
+    try {
+      await bot.unbanChatMember(chatId, parseInt(targetUserId));
+      log(`User ${targetUserId} unbanned from chat ${chatId} by ${moderatorId}`);
+    } catch (error) {
+      log(`Could not unban user ${targetUserId}: ${error}`);
+      await bot.sendMessage(chatId, 'Ошибка при разбане пользователя. Возможно, пользователь не был забанен.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} разблокирован в чате\n` +
+      `Модератор: ${moderatorName}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+    log(`User ${targetUserId} unbanned in chat ${chatId} by ${moderatorId}`);
+  } catch (error: any) {
+    log(`Error handling unban command: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды разбана.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
 async function handleCreateCustomRole(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
@@ -5423,42 +5479,21 @@ async function handleUnmuteCommand(msg: any) {
       await storage.deactivateMute(activeMute.id);
     }
 
-    // Restore full user permissions - try multiple approaches
+    // Always try to restore full user permissions regardless of mute status
     let restored = false;
 
-    // Method 1: Try to promote user (gives full member rights)
+    // Method 1: Try ban and immediately unban to reset all restrictions
     try {
-      await bot.promoteChatMember(chatId, parseInt(targetUserId), {
-        can_send_messages: true,
-        can_send_media_messages: true,
-        can_send_other_messages: true,
-        can_add_web_page_previews: true,
-        can_send_polls: true,
-        can_invite_users: false,
-        can_pin_messages: false,
-        can_change_info: false,
-        can_manage_topics: false
-      });
-      log(`User ${targetUserId} unmuted via promote - permissions fully restored in chat ${chatId}`);
+      await bot.banChatMember(chatId, parseInt(targetUserId));
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
+      await bot.unbanChatMember(chatId, parseInt(targetUserId));
+      log(`User ${targetUserId} unmuted via ban/unban reset - all restrictions removed in chat ${chatId}`);
       restored = true;
     } catch (error) {
-      log(`Promote method failed: ${error}`);
+      log(`Ban/unban method failed: ${error}`);
     }
 
-    // Method 2: If promote failed, try ban and immediately unban to reset status
-    if (!restored) {
-      try {
-        await bot.banChatMember(chatId, parseInt(targetUserId));
-        await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
-        await bot.unbanChatMember(chatId, parseInt(targetUserId));
-        log(`User ${targetUserId} unmuted via ban/unban reset - permissions restored in chat ${chatId}`);
-        restored = true;
-      } catch (error) {
-        log(`Ban/unban method failed: ${error}`);
-      }
-    }
-
-    // Method 3: Final fallback - restrict with all permissions enabled
+    // Method 2: If ban/unban failed, try restrict with all permissions enabled
     if (!restored) {
       try {
         await bot.restrictChatMember(chatId, parseInt(targetUserId), {
@@ -5480,8 +5515,33 @@ async function handleUnmuteCommand(msg: any) {
       }
     }
 
+    // Method 3: Try to promote user (gives full member rights)
+    if (!restored) {
+      try {
+        await bot.promoteChatMember(chatId, parseInt(targetUserId), {
+          can_send_messages: true,
+          can_send_media_messages: true,
+          can_send_other_messages: true,
+          can_add_web_page_previews: true,
+          can_send_polls: true,
+          can_invite_users: false,
+          can_pin_messages: false,
+          can_change_info: false,
+          can_manage_topics: false
+        });
+        log(`User ${targetUserId} unmuted via promote - permissions fully restored in chat ${chatId}`);
+        restored = true;
+      } catch (error) {
+        log(`Promote method failed: ${error}`);
+      }
+    }
+
     if (!restored) {
       log(`Could not restore user permissions for ${targetUserId} - all methods failed`);
+      await bot.sendMessage(chatId, `Не удалось снять все ограничения с пользователя. Возможно, у бота недостаточно прав.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
     }
 
     const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
@@ -5489,7 +5549,7 @@ async function handleUnmuteCommand(msg: any) {
     const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
 
     await bot.sendMessage(chatId, 
-      `${targetUsername} размучен\n` +
+      `${targetUsername} размучен - все ограничения сняты\n` +
       `Модератор: ${moderatorName}`, 
       {
         reply_to_message_id: msg.message_id
@@ -7501,7 +7561,7 @@ async function confirmPostViewAd(chatId: number, user: BotUser) {
   }
 }
 
-async function showRoleConfigurationInChat(chatId: number, userId: string, roleId: string) {
+async function handleRoleConfiguration(chatId: number, userId: string, roleId: string) {
   try {
     // Get the role from storage
     const role = await storage.getCustomRole(roleId);
@@ -7565,6 +7625,10 @@ async function showRoleConfigurationInChat(chatId: number, userId: string, roleI
     log(`Error showing role configuration in chat: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при загрузке настроек роли.');
   }
+}
+
+async function showRoleConfigurationInChat(chatId: number, userId: string, roleId: string) {
+  return await handleRoleConfiguration(chatId, userId, roleId);
 }
 
 export { bot };
