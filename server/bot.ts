@@ -4179,7 +4179,7 @@ async function checkCustomRolePermission(chatId: string, userId: string, permiss
     
     for (const assignment of assignments) {
       const role = await storage.getCustomRole(assignment.roleId);
-      if (role && role.isActive) {
+      if (role) {
         const permissions = JSON.parse(role.permissions || '[]');
         if (permissions.includes(permission)) {
           return true;
