@@ -494,7 +494,7 @@ export function setupBot() {
 
         // Check for role configuration command (х настроить роль [название])
         if (text.toLowerCase().match(/^х\s+настроить\s+роль\s+/)) {
-          await handleRoleConfiguration(msg);
+          await handleRoleConfigurationCommand(msg);
           return;
         }
 
@@ -951,22 +951,24 @@ export function setupBot() {
             const clanId = data.replace('remove_member_', '');
             await startRemoveMember(chatId, user, clanId);
           }
-          else if (data.startsWith('confirm_remove_member_')) {
-            const params = data.replace('confirm_remove_member_', '').split('_');
-            const memberIdSuffix = params[0];
-            const clanIdSuffix = params[1];
+          else if (data.startsWith('crm_')) { // Callback data for confirmRemoveMember
+            const parts = data.split('_');
+            if (parts.length === 3) {
+              const memberIdSuffix = parts[1];
+              const clanIdSuffix = parts[2];
 
-            // Найти полные ID по суффиксам
-            const allUsers = await storage.getBotUsers();
-            const memberUser = allUsers.find((u: any) => u.id.endsWith(memberIdSuffix));
+              // Найти полные ID по суффиксам
+              const allUsers = await storage.getBotUsers();
+              const memberUser = allUsers.find((u: any) => u.id.endsWith(memberIdSuffix));
 
-            const allClans = await storage.getAllClans();
-            const clan = allClans.find(c => c.id.endsWith(clanIdSuffix));
+              const allClans = await storage.getAllClans();
+              const clan = allClans.find(c => c.id.endsWith(clanIdSuffix));
 
-            if (memberUser && clan) {
-              await confirmRemoveMember(chatId, user, memberUser.id, clan.id);
-            } else {
-              await bot.sendMessage(chatId, 'Ошибка: участник или клан не найдены.');
+              if (memberUser && clan) {
+                await confirmRemoveMember(chatId, user, memberUser.id, clan.id);
+              } else {
+                await bot.sendMessage(chatId, 'Ошибка: участник или клан не найдены.');
+              }
             }
           }
 
@@ -3465,7 +3467,7 @@ async function handleRouletteBet(msg: any) {
     log(`Roulette bet: ${user.nickname} bet ${amount} on ${color}`);
   } catch (error: any) {
     log(`Error handling roulette bet: ${error}`);
-    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при размещении ставки.', {
+    await bot.sendMessage(chatId, 'Произошла ошибка при размещении ставки.', {
       reply_to_message_id: msg.message_id
     });
   }
@@ -3868,10 +3870,10 @@ async function handleMuteCommand(msg: any) {
     const reason = muteMatch[2].trim() || 'Не указана';
 
     // Check if moderator has rights (moderator rights OR custom role with mute permission)
-    const hasRights = await checkModeratorRights(chatId, moderatorId);
+    const hasModeratorRights = await checkModeratorRights(chatId, moderatorId);
     const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'mute');
-    
-    if (!hasRights && !hasRolePermission) {
+
+    if (!hasModeratorRights && !hasRolePermission) {
       await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
         reply_to_message_id: msg.message_id
       });
@@ -4069,7 +4071,7 @@ async function handleShowAdmins(msg: any) {
     // Показываем пользователей с ролями
     if (allRoleAssignments.length > 0) {
       const roleUsers = new Map();
-      
+
       for (const assignment of allRoleAssignments) {
         const role = await storage.getCustomRole(assignment.roleId);
         if (role) {
@@ -4085,7 +4087,7 @@ async function handleShowAdmins(msg: any) {
           adminText += '\n';
         }
         adminText += 'Роли:\n';
-        
+
         for (const [userId, roles] of roleUsers.entries()) {
           try {
             const chatMember = await bot.getChatMember(chatId, parseInt(userId));
@@ -4176,7 +4178,7 @@ async function checkCustomRolePermission(chatId: string, userId: string, permiss
   try {
     // Get user's role assignments for this chat
     const assignments = await storage.getRoleAssignmentsByUser(userId, chatId);
-    
+
     for (const assignment of assignments) {
       const role = await storage.getCustomRole(assignment.roleId);
       if (role) {
@@ -4186,7 +4188,7 @@ async function checkCustomRolePermission(chatId: string, userId: string, permiss
         }
       }
     }
-    
+
     return false;
   } catch (error) {
     log(`Error checking custom role permission: ${error}`);
@@ -4248,10 +4250,10 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
     const activeMute = await storage.getActiveMute(chatId, userId);
     if (activeMute) {
       await storage.deactivateMute(activeMute.id);
-      
+
       // Restore full user permissions - try multiple approaches
       let restored = false;
-      
+
       // Method 1: Try to promote user (gives full member rights)
       try {
         await bot.promoteChatMember(chatId, parseInt(userId), {
@@ -4270,7 +4272,7 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
       } catch (error) {
         log(`Auto-unmute promote method failed: ${error}`);
       }
-      
+
       // Method 2: If promote failed, try ban and immediately unban to reset status
       if (!restored) {
         try {
@@ -4283,7 +4285,7 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
           log(`Auto-unmute ban/unban method failed: ${error}`);
         }
       }
-      
+
       // Method 3: Final fallback - restrict with all permissions enabled
       if (!restored) {
         try {
@@ -4305,11 +4307,11 @@ async function handleUnmute(chatId: string, userId: string, username: string) {
           log(`Auto-unmute restrict method failed: ${error}`);
         }
       }
-      
+
       if (!restored) {
         log(`Could not auto-restore user permissions for ${userId} - all methods failed`);
       }
-      
+
       await bot.sendMessage(chatId, `${username} может снова общаться в чате`);
       log(`User ${userId} unmuted in chat ${chatId}`);
     }
@@ -4376,7 +4378,7 @@ async function showAdminMenu(chatId: number) {
     inline_keyboard: [
       [{ text: `📋 Апелляции (${appealedProofs.length})`, callback_data: 'view_appeals' }],
       [{ text: '📊 Статистика', callback_data: 'view_stats' }],
-      [{ text: '🔙 Закрыть', callback_data: 'close_admin' }]
+      [{ text: '🔙 Закрыть', callback_data: 'admin_menu' }] // Corrected callback_data to 'admin_menu' to go back
     ]
   };
 
@@ -4446,8 +4448,8 @@ async function approveReactionProof(chatId: number, taskOwner: BotUser, proofId:
     await storage.updateReactionProof(proofId, { status: 'approved' });
 
     // Award user
-    const rewardAmount = parseInt(task.pricePerReaction || '600');
-    await storage.addHamsters(proof.userId, rewardAmount);
+    const awardedHamsters = parseInt(task.pricePerReaction || '600');
+    await storage.addHamsters(proof.userId, awardedHamsters);
 
     // Update task progress
     const newReactionsGot = parseInt(task.reactionsGot || '0') + 1;
@@ -4463,12 +4465,12 @@ async function approveReactionProof(chatId: number, taskOwner: BotUser, proofId:
     if (proofUser) {
       await bot.sendMessage(proofUser.telegramId,
         `✅ Ваше доказательство одобрено!\n\n` +
-        `Получено: ${rewardAmount} хамяфков\n` +
+        `Получено: ${awardedHamsters} хамяфков\n` +
         `Спасибо за выполнение задания!`
       );
     }
 
-    await bot.sendMessage(chatId, '✅ Доказательство одобрено! Пользователь получил ' + rewardAmount + ' хамяфков.');
+    await bot.sendMessage(chatId, '✅ Доказательство одобрено! Пользователь получил ' + awardedHamsters + ' хамяфков.');
 
     log(`Reaction proof approved: ${proofId} by task owner ${taskOwner.nickname}`);
   } catch (error) {
@@ -4879,7 +4881,7 @@ async function handleBanCommand(msg: any) {
     // Check if user is chat owner OR has ban permission through custom role
     const isOwner = await checkChatOwner(chatId, moderatorId);
     const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'ban');
-    
+
     if (!isOwner && !hasRolePermission) {
       await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
         reply_to_message_id: msg.message_id
@@ -5075,124 +5077,6 @@ async function handleAssignCustomRole(msg: any) {
   }
 }
 
-async function handleUnbanCommand(msg: any) {
-  try {
-    const chatId = msg.chat.id.toString();
-    const moderatorId = msg.from?.id.toString();
-    const targetUserId = msg.reply_to_message?.from?.id.toString();
-
-    if (!moderatorId || !targetUserId || moderatorId === targetUserId) {
-      return;
-    }
-
-    // Check if user is chat owner (only owner can unban)
-    const isOwner = await checkChatOwner(chatId, moderatorId);
-    if (!isOwner) {
-      await bot.sendMessage(chatId, 'Только владелец чата может разбанивать пользователей!', {
-        reply_to_message_id: msg.message_id
-      });
-      return;
-    }
-
-    // Unban user from chat
-    try {
-      await bot.unbanChatMember(chatId, parseInt(targetUserId));
-      log(`User ${targetUserId} unbanned from chat ${chatId} by ${moderatorId}`);
-    } catch (error) {
-      log(`Could not unban user ${targetUserId}: ${error}`);
-      await bot.sendMessage(chatId, 'Ошибка при разбане пользователя. Проверьте права бота или пользователь не был забанен.', {
-        reply_to_message_id: msg.message_id
-      });
-      return;
-    }
-
-    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
-    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
-    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Владелец';
-
-    await bot.sendMessage(chatId, 
-      `${targetUsername} разблокирован в чате\n` +
-      `Владелец: ${moderatorName}`, 
-      {
-        reply_to_message_id: msg.message_id
-      }
-    );
-
-    log(`User ${targetUserId} unbanned in chat ${chatId} by ${moderatorId}`);
-  } catch (error: any) {
-    log(`Error handling unban command: ${error}`);
-    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды разбана.', {
-      reply_to_message_id: msg.message_id
-    });
-  }
-}
-
-async function handleRoleConfiguration(chatId: number, userId: string, roleId: string) {
-  try {
-    // Get the role from storage
-    const role = await storage.getCustomRole(roleId);
-    if (!role) {
-      await bot.sendMessage(chatId, 'Роль не найдена или была удалена.');
-      return;
-    }
-
-    // Check if the user is the owner of the chat where the role was created
-    const isOwner = await checkChatOwner(role.chatId, userId);
-    if (!isOwner) {
-      await bot.sendMessage(chatId, 'Только владелец чата может настраивать роли.');
-      return;
-    }
-
-    // Show role configuration menu with inline keyboard
-    const permissions = JSON.parse(role.permissions || '[]');
-    const keyboard = {
-      inline_keyboard: [
-        [
-          {
-            text: permissions.includes('mute') ? '✅ Мут' : '❌ Мут',
-            callback_data: `toggle_perm_${roleId}_mute`
-          }
-        ],
-        [
-          {
-            text: permissions.includes('ban') ? '✅ Бан' : '❌ Бан',
-            callback_data: `toggle_perm_${roleId}_ban`
-          }
-        ],
-        [
-          {
-            text: permissions.includes('manage_ads') ? '✅ Управление рекламой' : '❌ Управление рекламой',
-            callback_data: `toggle_perm_${roleId}_manage_ads`
-          }
-        ],
-        [
-          {
-            text: '✅ Сохранить настройки',
-            callback_data: `save_role_${roleId}`
-          }
-        ]
-      ]
-    };
-
-    await bot.sendMessage(chatId, 
-      `🎯 Настройка роли "${role.displayName}"\n\n` +
-      `Выберите разрешения для этой роли:\n\n` +
-      `• Мут - команды "х мут" и "х размут"\n` +
-      `• Бан - команды "х бан" и "х разбан"\n` +
-      `• Управление рекламой - команды "х отключить рекламу" и "х включить рекламу"\n\n` +
-      `Нажмите на кнопки для включения/отключения разрешений:`,
-      {
-        reply_markup: keyboard
-      }
-    );
-
-    log(`Role configuration shown for role ${roleId} to user ${userId}`);
-  } catch (error: any) {
-    log(`Error in role configuration: ${error}`);
-    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке настроек роли.');
-  }
-}
-
 async function handleRoleConfigurationCommand(msg: any) {
   try {
     const chatId = msg.chat.id.toString();
@@ -5372,7 +5256,7 @@ async function handleRoleDelete(msg: any) {
 
     // Delete the role
     const deleted = await storage.deleteCustomRole(role.id);
-    
+
     if (deleted) {
       await bot.sendMessage(chatId, 
         `✅ Роль "${role.displayName}" успешно удалена!` +
@@ -5415,7 +5299,7 @@ async function toggleRolePermission(callbackQuery: any, chatId: number, userId: 
     // Toggle permission
     const permissions = JSON.parse(role.permissions || '[]');
     const permissionIndex = permissions.indexOf(permission);
-    
+
     if (permissionIndex === -1) {
       permissions.push(permission);
     } else {
@@ -5527,10 +5411,10 @@ async function handleUnmuteCommand(msg: any) {
     }
 
     // Check if moderator has rights (moderator rights OR custom role with mute permission)
-    const hasRights = await checkModeratorRights(chatId, moderatorId);
+    const hasModeratorRights = await checkModeratorRights(chatId, moderatorId);
     const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'mute');
-    
-    if (!hasRights && !hasRolePermission) {
+
+    if (!hasModeratorRights && !hasRolePermission) {
       await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
         reply_to_message_id: msg.message_id
       });
@@ -5542,10 +5426,10 @@ async function handleUnmuteCommand(msg: any) {
     if (activeMute) {
       await storage.deactivateMute(activeMute.id);
     }
-    
+
     // Restore full user permissions - try multiple approaches
     let restored = false;
-    
+
     // Method 1: Try to promote user (gives full member rights)
     try {
       await bot.promoteChatMember(chatId, parseInt(targetUserId), {
@@ -5564,7 +5448,7 @@ async function handleUnmuteCommand(msg: any) {
     } catch (error) {
       log(`Promote method failed: ${error}`);
     }
-    
+
     // Method 2: If promote failed, try ban and immediately unban to reset status
     if (!restored) {
       try {
@@ -5577,7 +5461,7 @@ async function handleUnmuteCommand(msg: any) {
         log(`Ban/unban method failed: ${error}`);
       }
     }
-    
+
     // Method 3: Final fallback - restrict with all permissions enabled
     if (!restored) {
       try {
@@ -5599,7 +5483,7 @@ async function handleUnmuteCommand(msg: any) {
         log(`Restrict method failed: ${error}`);
       }
     }
-    
+
     if (!restored) {
       log(`Could not restore user permissions for ${targetUserId} - all methods failed`);
     }
@@ -5640,7 +5524,7 @@ async function handleAntiSpamToggle(msg: any, enabled: boolean) {
       // If not bot admin, check if user is chat owner OR has manage_ads permission
       const hasRolePermission = await checkCustomRolePermission(chatId, userId, 'manage_ads');
       const isOwner = await checkChatOwner(chatId, userId);
-      
+
       if (!hasRolePermission && !isOwner) {
         await bot.sendMessage(chatId, 'У вас нет прав для управления настройками рекламы.', {
           reply_to_message_id: msg.message_id
@@ -5788,7 +5672,7 @@ async function showCommands(chatId: number, user: BotUser) {
 • х включить рекламу - Разрешить всем отправлять ссылки
 • х мут [время] [причина] (в ответ) - Заглушить пользователя
 • х снять мут (в ответ) - Снять мут с пользователя
-• х размут (в ответ) - Снять мут с пользователя
+•х размут (в ответ) - Снять мут с пользователя
 • х бан (в ответ) - Заблокировать пользователя в чате (только владелец)
 • х розбан / х разбан (в ответ) - Разблокировать пользователя в чате (только владелец)
 • х назначить админа (в ответ) - Назначить администратора (только владелец)
@@ -6858,6 +6742,10 @@ async function startSetDeputy(chatId: number, owner: BotUser, clanId: string) {
       if (member.userId !== owner.id) { // Исключаем владельца
         const memberUser = await storage.getBotUser(member.userId);
         if (memberUser) {
+          // Не показываем владельца клана, если админ - заместитель
+          if (clan.ownerId === memberUser.id && owner.id !== clan.ownerId) {
+            continue;
+          }
           membersText += `${memberUser.nickname}\n`;
         }
       }
@@ -7626,7 +7514,14 @@ async function showRoleConfigurationInChat(chatId: number, userId: string, roleI
       return;
     }
 
-    // Show role configuration menu with inline keyboard directly in chat
+    // Check if the user is the owner of the chat where the role was created
+    const isOwner = await checkChatOwner(role.chatId, userId);
+    if (!isOwner) {
+      await bot.sendMessage(chatId, 'Только владелец чата может настраивать роли.');
+      return;
+    }
+
+    // Show role configuration menu with inline keyboard
     const permissions = JSON.parse(role.permissions || '[]');
     const keyboard = {
       inline_keyboard: [
