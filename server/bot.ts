@@ -510,12 +510,6 @@ export function setupBot() {
           return;
         }
 
-        // Check for role settings command (х настроить [название роли])
-        if (text.toLowerCase().match(/^х\s+настроить\s+/)) {
-          await handleRoleSettingsCommand(msg);
-          return;
-        }
-
         // Check for hamsters transfer (х + amount + reply)
         if (msg.reply_to_message && text.toLowerCase().startsWith('х ')) {
           await handleHamstersTransfer(msg);
@@ -941,11 +935,13 @@ export function setupBot() {
             await removeClanDeputy(chatId, user, clanId);
           }
           else if (data.startsWith('confirm_deputy_')) {
-            const params = data.replace('confirm_deputy_', '').split('_');
-            const deputyId = params[0];
-            const clanId = params[1];
-            // Обработка подтверждения назначения заместителя
-            await bot.sendMessage(chatId, 'Функция назначения заместителя в разработке.');
+            const params = data.split('_');
+            if (params.length === 3) {
+              const deputyIdSuffix = params[2];
+              // Need to find the full user ID from the suffix if it's stored that way
+              // For now, assuming direct ID or requires lookup
+              await bot.sendMessage(chatId, 'Функция подтверждения назначения заместителя в разработке.');
+            }
           }
           else if (data.startsWith('remove_member_')) {
             const clanId = data.replace('remove_member_', '');
@@ -6720,7 +6716,7 @@ async function showClanRequests(chatId: number, admin: BotUser, clanId: string) 
   }
 }
 
-// Назначить заместителя
+// Начать назначение заместителя
 async function startSetDeputy(chatId: number, owner: BotUser, clanId: string) {
   try {
     const clan = await storage.getClan(clanId);
