@@ -4882,7 +4882,7 @@ async function handleCreateCustomRole(msg: any) {
       inline_keyboard: [[
         {
           text: 'Настроить роль 🎯',
-          url: `https://t.me/Hamyafka_bot?start=configure_role_${role.id}`
+          url: `https://t.me/BPMclanWR_bot?start=configure_role_${role.id}`
         }
       ]]
     };
