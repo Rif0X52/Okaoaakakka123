@@ -4146,29 +4146,30 @@ async function handleShowMyInfo(msg: any) {
     let userRole = 'участник';
 
     try {
-      // Проверяем статус в Telegram
-      const chatMember = await bot.getChatMember(chatId, parseInt(userId));
-      
-      if (chatMember.status === 'creator') {
-        userRole = 'создатель';
-      } else if (chatMember.status === 'administrator') {
-        userRole = 'администратор Telegram';
+      // Сначала проверяем админов бота
+      const isAdmin = await storage.isChatAdmin(chatId, userId);
+      if (isAdmin) {
+        userRole = 'админ';
       } else {
-        // Проверяем админов бота
-        const isAdmin = await storage.isChatAdmin(chatId, userId);
-        if (isAdmin) {
-          userRole = 'админ';
+        // Проверяем пользовательские роли
+        const userRoles = await storage.getUserRoles(chatId, userId);
+        if (userRoles.length > 0) {
+          userRole = userRoles.map(role => role.displayName).join(', ');
         } else {
-          // Проверяем пользовательские роли
-          const userRoles = await storage.getUserRoles(chatId, userId);
-          if (userRoles.length > 0) {
-            userRole = userRoles.map(role => role.displayName).join(', ');
+          // Только если нет роли в боте, проверяем статус в Telegram
+          const chatMember = await bot.getChatMember(chatId, parseInt(userId));
+          
+          if (chatMember.status === 'creator') {
+            userRole = 'создатель';
+          } else if (chatMember.status === 'administrator') {
+            userRole = 'администратор Telegram';
           }
+          // Если обычный участник, роль остается 'участник'
         }
       }
     } catch (error) {
       log(`Error getting user chat status: ${error}`);
-      // Если не можем получить статус из Telegram, проверяем только наши данные
+      // Если ошибка, проверяем только наши данные
       const isAdmin = await storage.isChatAdmin(chatId, userId);
       if (isAdmin) {
         userRole = 'админ';
