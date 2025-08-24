@@ -581,7 +581,15 @@ export function setupBot() {
         } else if (user.registrationStep === 'awaiting_post_views') {
           await handlePostViewsInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_price') {
-          await handlePostPriceInput(Number(chatId), user, text);
+          // Check ad type to call correct price handler
+          const adInfo = JSON.parse(user.password || '{}');
+          if (adInfo.type === 'reaction') {
+            await handleReactionPriceInput(Number(chatId), user, text);
+          } else {
+            await handlePostPriceInput(Number(chatId), user, text);
+          }
+        } else if (user.registrationStep === 'awaiting_reaction_count') {
+          await handleReactionCountInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
           await handleAdSubscribersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_reaction_ad' || user.registrationStep === 'awaiting_reaction_link') {
