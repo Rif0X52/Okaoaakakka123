@@ -7420,24 +7420,42 @@ async function handlePostViewInput(chatId: number, user: BotUser, text: string) 
 
 async function handlePostPriceInput(chatId: number, user: BotUser, text: string) {
   const price = parseInt(text);
+  const adInfo = JSON.parse(user.password || '{}');
 
-  if (isNaN(price) || price < 100 || price > 500) {
-    await bot.sendMessage(chatId, 'Неверная цена! Укажите цену от 100 до 500 хамяфков за просмотр.');
-    return;
+  // Different validation for different ad types
+  if (adInfo.type === 'channel' || adInfo.type === 'chat') {
+    // For channels and chats: 600-2000 hamsters per subscriber
+    if (isNaN(price) || price < 600 || price > 2000) {
+      const typeText = adInfo.type === 'channel' ? 'подписчика' : 'участника';
+      await bot.sendMessage(chatId, `Неверная цена! Укажите цену от 600 до 2000 хамяфков за ${typeText}.`);
+      return;
+    }
+  } else {
+    // For post views: 100-500 hamsters per view
+    if (isNaN(price) || price < 100 || price > 500) {
+      await bot.sendMessage(chatId, 'Неверная цена! Укажите цену от 100 до 500 хамяфков за просмотр.');
+      return;
+    }
   }
 
-  const adInfo = JSON.parse(user.password || '{}');
   await storage.updateBotUser(user.id, {
     password: JSON.stringify({
       ...adInfo,
       price: price
     }),
-    registrationStep: 'awaiting_post_views'
+    registrationStep: adInfo.type === 'post_view' ? 'awaiting_post_views' : 'awaiting_ad_subscribers'
   });
 
-  await bot.sendMessage(chatId, `Цена установлена: ${price} хамяфков за просмотр.
+  if (adInfo.type === 'post_view') {
+    await bot.sendMessage(chatId, `Цена установлена: ${price} хамяфков за просмотр.
 
 Сколько просмотров вам нужно? (минимум 1):`);
+  } else {
+    const typeText = adInfo.type === 'channel' ? 'подписчиков' : 'участников';
+    await bot.sendMessage(chatId, `Цена установлена: ${price} хамяфков за ${adInfo.type === 'channel' ? 'подписчика' : 'участника'}.
+
+Сколько ${typeText} вам нужно? (минимум 1):`);
+  }
 }
 
 async function handlePostViewsInput(chatId: number, user: BotUser, text: string) {
