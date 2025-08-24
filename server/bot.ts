@@ -588,6 +588,8 @@ export function setupBot() {
           } else {
             await handlePostPriceInput(Number(chatId), user, text);
           }
+        } else if (user.registrationStep === 'awaiting_reaction_price') {
+          await handleReactionPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_count') {
           await handleReactionCountInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
