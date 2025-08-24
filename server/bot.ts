@@ -7556,6 +7556,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
       rewardPerSubscriber: adInfo.price.toString(),
       subscribersNeeded: adInfo.subscribers.toString(),
       subscribersGot: '0',
+      totalAmount: adInfo.totalAmount.toString(),
       remainingAmount: adInfo.totalAmount.toString(),
       isActive: true,
       createdAt: new Date().toISOString()
@@ -7622,6 +7623,7 @@ async function confirmPostViewAd(chatId: number, user: BotUser) {
       rewardPerSubscriber: adInfo.price.toString(),
       subscribersNeeded: adInfo.views.toString(),
       subscribersGot: '0',
+      totalAmount: adInfo.totalAmount.toString(),
       remainingAmount: adInfo.totalAmount.toString(),
       isActive: true,
       createdAt: new Date().toISOString(),
