@@ -583,7 +583,7 @@ export function setupBot() {
         } else if (user.registrationStep === 'awaiting_ad_price') {
           await handlePostPriceInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_ad_subscribers') {
-          await handlePostViewsInput(Number(chatId), user, text);
+          await handleAdSubscribersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'creating_reaction_ad' || user.registrationStep === 'awaiting_reaction_link') {
           await handleReactionAdInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'awaiting_reaction_photo') {
@@ -593,6 +593,9 @@ export function setupBot() {
         } else if (user.registrationStep && user.registrationStep.startsWith('awaiting_reaction_proof_')) {
           await handleReactionProofInput(Number(chatId), user, msg);
         } else if (user.registrationStep === 'awaiting_post_view_confirmation') {
+          // Handle confirmation - this should be handled by callback buttons
+          return;
+        } else if (user.registrationStep === 'awaiting_ad_confirmation') {
           // Handle confirmation - this should be handled by callback buttons
           return;
         } else if (user.registrationStep === 'creating_clan_name') {
@@ -710,6 +713,9 @@ export function setupBot() {
           await checkAdminRights(Number(chatId), user);
           break;
         case 'confirm_ad':
+          await confirmAdCreation(chatId, user);
+          break;
+        case 'confirm_ad_creation':
           await confirmAdCreation(chatId, user);
           break;
         case 'confirm_post_view_ad':
@@ -7456,6 +7462,60 @@ async function handlePostPriceInput(chatId: number, user: BotUser, text: string)
 
 Сколько ${typeText} вам нужно? (минимум 1):`);
   }
+}
+
+async function handleAdSubscribersInput(chatId: number, user: BotUser, text: string) {
+  const subscribers = parseInt(text);
+
+  if (isNaN(subscribers) || subscribers < 1) {
+    await bot.sendMessage(chatId, 'Неверное количество подписчиков! Укажите число больше 0.');
+    return;
+  }
+
+  const adInfo = JSON.parse(user.password || '{}');
+  const price = adInfo.price || 600;
+  const totalAmount = subscribers * price;
+  const userBalance = parseInt(user.hamsters || '0');
+
+  if (totalAmount > userBalance) {
+    await bot.sendMessage(chatId, 
+      `Недостаточно средств!\n\n` +
+      `Требуется: ${totalAmount} хамяфков\n` +
+      `Ваш баланс: ${userBalance} хамяфков\n` +
+      `Не хватает: ${totalAmount - userBalance} хамяфков`
+    );
+    return;
+  }
+
+  await storage.updateBotUser(user.id, {
+    password: JSON.stringify({
+      ...adInfo,
+      subscribers: subscribers,
+      totalAmount: totalAmount
+    }),
+    registrationStep: 'awaiting_ad_confirmation'
+  });
+
+  const typeText = adInfo.type === 'channel' ? 'канала' : 'чата';
+  const subscriberText = adInfo.type === 'channel' ? 'подписчиков' : 'участников';
+  
+  const confirmText = `Подтверждение рекламы ${typeText}
+
+${adInfo.type === 'channel' ? 'Канал' : 'Чат'}: ${adInfo.title}
+Цена за ${adInfo.type === 'channel' ? 'подписчика' : 'участника'}: ${adInfo.price} хамяфков
+Количество ${subscriberText}: ${subscribers}
+Общая стоимость: ${totalAmount} хамяфков
+
+Средства (${totalAmount} хамяфков) будут списаны с вашего баланса после подтверждения.`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: 'Подтвердить и создать рекламу', callback_data: 'confirm_ad_creation' }],
+      [{ text: 'Отменить', callback_data: 'cancel_ad' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, confirmText, { reply_markup: keyboard });
 }
 
 async function handlePostViewsInput(chatId: number, user: BotUser, text: string) {
