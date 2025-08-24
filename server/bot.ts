@@ -3106,6 +3106,42 @@ async function notifyAdminReactionProofReview(adminUser: BotUser, task: any, pro
 }
 
 // Real subscription check function
+async function checkBotAdminRights(link: string): Promise<{ isAdmin: boolean; error: boolean; message?: string }> {
+  try {
+    // Extract channel/chat username from link
+    let chatUsername = link;
+    if (chatUsername.includes('t.me/')) {
+      chatUsername = '@' + chatUsername.split('t.me/')[1];
+    }
+
+    // Extract bot ID from token (format: "bot_id:token")
+    const botId = BOT_TOKEN.split(':')[0];
+    
+    // Get bot's own member info
+    const botMember = await bot.getChatMember(chatUsername, parseInt(botId));
+    
+    // Bot must be administrator or creator to track subscriptions
+    const isAdmin = ['administrator', 'creator'].includes(botMember.status);
+    
+    if (!isAdmin) {
+      return { 
+        isAdmin: false, 
+        error: false, 
+        message: 'Бот не является администратором в этом канале/чате. Добавьте бота в качестве администратора для отслеживания подписок.'
+      };
+    }
+    
+    return { isAdmin: true, error: false };
+  } catch (error: any) {
+    log(`Error checking bot admin rights: ${error}`);
+    return { 
+      isAdmin: false, 
+      error: true, 
+      message: 'Не удалось проверить права бота. Убедитесь, что бот добавлен в канал/чат как администратор.'
+    };
+  }
+}
+
 async function checkRealSubscription(telegramId: string, link: string): Promise<{ subscribed: boolean; error: boolean }> {
   try {
     // Extract channel/chat username from link
@@ -7348,6 +7384,18 @@ async function handleChannelAdInput(chatId: number, user: BotUser, text: string)
     return;
   }
 
+  // Check if bot has admin rights in the channel
+  const adminCheck = await checkBotAdminRights(text);
+  if (!adminCheck.isAdmin) {
+    await bot.sendMessage(chatId, `❌ ${adminCheck.message}
+
+Для создания рекламы канала:
+1. Добавьте бота в ваш канал
+2. Сделайте его администратором
+3. Попробуйте снова`);
+    return;
+  }
+
   const title = extractTitleFromLink(text);
 
   await storage.updateBotUser(user.id, {
@@ -7359,7 +7407,9 @@ async function handleChannelAdInput(chatId: number, user: BotUser, text: string)
     registrationStep: 'awaiting_ad_price'
   });
 
-  await bot.sendMessage(chatId, `Канал принят: ${title}
+  await bot.sendMessage(chatId, `✅ Канал принят: ${title}
+
+Бот является администратором и может отслеживать подписки.
 
 Теперь укажите цену за подписчика (от 600 до 2000 хамяфков):`);
 }
@@ -7377,6 +7427,18 @@ async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
     return;
   }
 
+  // Check if bot has admin rights in the chat
+  const adminCheck = await checkBotAdminRights(text);
+  if (!adminCheck.isAdmin) {
+    await bot.sendMessage(chatId, `❌ ${adminCheck.message}
+
+Для создания рекламы чата:
+1. Добавьте бота в ваш чат
+2. Сделайте его администратором
+3. Попробуйте снова`);
+    return;
+  }
+
   const title = extractTitleFromLink(text);
 
   await storage.updateBotUser(user.id, {
@@ -7388,9 +7450,11 @@ async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
     registrationStep: 'awaiting_ad_price'
   });
 
-  await bot.sendMessage(chatId, `Чат принят: ${title}
+  await bot.sendMessage(chatId, `✅ Чат принят: ${title}
 
-Теперь укажите цену за подписчика (от 600 до 2000 хамяфков):`);
+Бот является администратором и может отслеживать подписки.
+
+Теперь укажите цену за участника (от 600 до 2000 хамяфков):`);
 }
 
 async function handlePostViewInput(chatId: number, user: BotUser, text: string) {
