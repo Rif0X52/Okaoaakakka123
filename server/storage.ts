@@ -3,7 +3,11 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
 import { notifyAdminTaskCreated, notifyAdminClanCreated, notifyAdminClanDeleted } from "./notifications";
-import { log } from "@shared/utils"; // Assuming log utility is available
+
+// Simple log function
+function log(message: string) {
+  console.log(`[${new Date().toISOString()}] ${message}`);
+}
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -196,7 +200,7 @@ export class FileStorage implements IStorage {
     this.webMessagesFile = join(this.dataDir, 'web_messages.json');
     this.reactionSubmissionsFile = join(this.dataDir, 'reaction_submissions.json');
     this.ensureDataDirectory();
-    this.loadData(); // Load data from files
+    this.initializeData(); // Initialize and load data from files
   }
 
   private async ensureDataDirectory(): Promise<void> {
