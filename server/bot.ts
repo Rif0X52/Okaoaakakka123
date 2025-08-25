@@ -54,7 +54,7 @@ async function handleBonusClaim(telegramId: string, chatId: number) {
     await bot.sendMessage(chatId,
       `❌ Бонус недоступен!\n\n` +
       `⏰ Осталось ждать: ${bonusStatus.timeLeft}\n` +
-      `💰 Следующий бонус: ${BONUS_AMOUNT} хамяфков`
+      `Следующий бонус: ${BONUS_AMOUNT} хамяфков`
     );
     return;
   }
@@ -77,7 +77,7 @@ async function handleBonusClaim(telegramId: string, chatId: number) {
 
     await bot.sendMessage(chatId,
       `🎉 БОНУС ПОЛУЧЕН! 🎉\n\n` +
-      `💰 Получено: ${BONUS_AMOUNT} хамяфков\n` +
+      `Получено: ${BONUS_AMOUNT} хамяфков\n` +
       `💵 Новый баланс: ${newBalance} хамяфков\n\n` +
       `⏰ Следующий бонус через 12 часов!`
     );
@@ -468,6 +468,7 @@ export function setupBot() {
           return;
         }
 
+
         // Check for hide creator command (х скрыть создателя)
         if (text.toLowerCase() === 'х скрыть создателя') {
           await handleHideCreator(msg);
@@ -620,6 +621,13 @@ export function setupBot() {
           await handleRemoveMemberNicknameInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'buying_army_hamsters') {
           await handleArmyHamstersInput(Number(chatId), user, text);
+        } else if (text.match(/^\d+$/) && parseInt(text) > 0) {
+          // Handle direct number input for army purchase if user is in clan shop context
+          const userClan = await storage.getUserClan(user.id);
+          if (userClan && (userClan.ownerId === user.id || userClan.deputyId === user.id)) {
+            await handleDirectArmyPurchase(Number(chatId), user, text);
+            return;
+          }
         }
       }
 
@@ -838,7 +846,7 @@ export function setupBot() {
           await startClanSearch(chatId, user);
           break;
         case 'clan_stats':
-          await showClanStats(chatId, user);
+          await showClanStatsMenu(chatId, user);
           break;
 
         case 'clan_shop':
@@ -1028,7 +1036,7 @@ async function showRegistrationChoice(chatId: number) {
 Выберите действие:`;
 
   if (registeredCount >= 3) {
-    welcomeText += `\n\n⚠️ У вас уже есть максимальное количество аккаунтов (3)`;
+    welcomeText += `\n\nУ вас уже есть максимальное количество аккаунтов (3)`;
   }
 
   const buttons = [];
@@ -1189,29 +1197,23 @@ async function showProfile(chatId: number, user: BotUser) {
   // Check if bonus is available
   const bonusStatus = await getBonusStatus(user.telegramId);
 
-  let profileText = `👤 Профиль\n\n`;
+  let profileText = `Профиль\n\n`;
   profileText += `Никнейм: ${user.nickname}\n`;
   profileText += `ID: ${user.telegramId}\n`;
-  profileText += `🐹 Хамяфки: ${user.hamsters || '0'}\n`;
+  profileText += `Хамяфки: ${user.hamsters || '0'}\n`;
 
   // Show army hamsters if user is in a clan
   const userClan = await storage.getUserClan(user.id);
   if (userClan) {
-    profileText += `⚔️ Армия хамяков: ${userClan.armyHamsters || '0'}\n`;
+    profileText += `Армия хамяков: ${userClan.armyHamsters || '0'}\n`;
   }
   profileText += `\n`;
-
-  // Check referral code
-  if (user.referralCode) {
-    profileText += `🔗 Ваша реферальная ссылка:\n`;
-    profileText += `https://t.me/${process.env.BOT_USERNAME}?start=${user.referralCode}\n\n`;
-  }
 
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Дополнительно', callback_data: 'additional_menu' }],
-      [{ text: bonusStatus.available ? '🎁 Бонус (2500)' : `🎁 Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }],
-      [{ text: '⭐ Донат', callback_data: 'donate_menu' }]
+      [{ text: bonusStatus.available ? 'Бонус (2500)' : `Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }],
+      [{ text: 'Донат', callback_data: 'donate_menu' }]
     ]
   };
 
@@ -1230,7 +1232,6 @@ async function showAdditionalMenu(chatId: number) {
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
-    [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
     [{ text: 'Поддержка', url: 'https://t.me/cat10010' }]
   ];
@@ -1543,29 +1544,29 @@ async function handleDonateStars(chatId: number, callbackData: string) {
     hamsters = '180,000';
   }
 
-  const donateInstructions = `⭐ Пожертвование ${starsAmount} звёзд
+  const donateInstructions = `Пожертвование ${starsAmount} звёзд
 
-Вы выбрали: ${starsAmount} ⭐ = ${hamsters} хамяфков
+Вы выбрали: ${starsAmount} звёзд = ${hamsters} хамяфков
 
-📋 Инструкция по оплате:
+Инструкция по оплате:
 
 1. Перейдите в личные сообщения с @cat10010
 2. Отправьте ${starsAmount} звёзд администратору
 3. Обязательно напишите ваш никнейм в боте
 4. Дождитесь подтверждения и получения хамяфков
 
-⚠️ ВАЖНО:
+ВАЖНО:
 • Указывайте точный никнейм из профиля бота
 • Не забудьте написать администратору после отправки звёзд
 • Хамяфки будут зачислены после проверки платежа
 
-💫 Спасибо за поддержку проекта!`;
+Спасибо за поддержку проекта!`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '💬 Написать @cat10010', url: 'https://t.me/cat10010' }],
-      [{ text: '↩️ Назад к вариантам', callback_data: 'donate_menu' }],
-      [{ text: '🏠 В профиль', callback_data: 'back_to_profile' }]
+      [{ text: 'Написать @cat10010', url: 'https://t.me/cat10010' }],
+      [{ text: 'Назад к вариантам', callback_data: 'donate_menu' }],
+      [{ text: 'В профиль', callback_data: 'back_to_profile' }]
     ]
   };
 
@@ -1573,30 +1574,30 @@ async function handleDonateStars(chatId: number, callbackData: string) {
 }
 
 async function showDonateMenu(chatId: number) {
-  const donateText = `⭐ Пожертвования звёздами ⭐
+  const donateText = `Пожертвования звёздами
 
 Поддержите проект и получите хамяфки!
 
 Выберите сумму пожертвования:
 
-15 ⭐ = 60,000 хамяфков
-25 ⭐ = 120,000 хамяфков
-50 ⭐ = 180,000 хамяфков
+15 звёзд = 60,000 хамяфков
+25 звёзд = 120,000 хамяфков
+50 звёзд = 180,000 хамяфков
 
-💫 Как донатить:
+Как донатить:
 1. Выберите нужную сумму ниже
 2. Отправьте звёзды администратору @cat10010
 3. Администратор выдаст вам хамяфки
 
-⚠️ Важно: После отправки звёзд напишите администратору ваш никнейм в боте для получения хамяфков!`;
+Важно: После отправки звёзд напишите администратору ваш никнейм в боте для получения хамяфков!`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: '15 ⭐ (60k хамяфков)', callback_data: 'donate_15_stars' }],
-      [{ text: '25 ⭐ (120k хамяфков)', callback_data: 'donate_25_stars' }],
-      [{ text: '50 ⭐ (180k хамяфков)', callback_data: 'donate_50_stars' }],
-      [{ text: '💬 Связаться с @cat10010', url: 'https://t.me/cat10010' }],
-      [{ text: '↩️ Назад к профилю', callback_data: 'back_to_profile' }]
+      [{ text: '15 звёзд (60k хамяфков)', callback_data: 'donate_15_stars' }],
+      [{ text: '25 звёзд (120k хамяфков)', callback_data: 'donate_25_stars' }],
+      [{ text: '50 звёзд (180k хамяфков)', callback_data: 'donate_50_stars' }],
+      [{ text: 'Связаться с @cat10010', url: 'https://t.me/cat10010' }],
+      [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
     ]
   };
 
@@ -2110,7 +2111,7 @@ ${task.title}
 2. Подпишитесь на ${typeText}
 3. Вернитесь сюда и нажмите "Проверить"
 
-⚠️ ВАЖНО: Не отписывайтесь в течение 7 дней после получения награды! Иначе получите штраф 2000 хамяфков!`;
+ВАЖНО: Не отписывайтесь в течение 7 дней после получения награды! Иначе получите штраф 2000 хамяфков!`;
 
   const keyboard = {
     inline_keyboard: [
@@ -2323,7 +2324,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
         `Поздравляем!\n\n` +
         `Подписка подтверждена ✅\n` +
         `Вы получили ${rewardAmount} хамяфков!\n\n` +
-        `⚠️ ВАЖНО: Если вы отпишетесь в течение 7 дней после получения награды, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
+        `ВАЖНО: Если вы отпишетесь в течение 7 дней после получения награды, с вас будет списано 2000 хамяфков в качестве штрафа!\n\n` +
         `Спасибо за участие!`
       );
 
@@ -2966,8 +2967,8 @@ async function showEarnReactions(chatId: number, user: BotUser) {
     for (const task of availableTasks.slice(0, 10)) {
       const remainingReactions = parseInt(task.reactionsNeeded || '0') - parseInt(task.reactionsGot || '0');
 
-      earnText += `💰 Награда: ${task.pricePerReaction} хамяфков\n`;
-      earnText += `📊 Осталось мест: ${remainingReactions}\n`;
+      earnText += `Награда: ${task.pricePerReaction} хамяфков\n`;
+      earnText += `Осталось мест: ${remainingReactions}\n`;
       earnText += `\n`;
 
       const proofExists = await storage.hasReactionProofForUser(user.id, task.id);
@@ -3283,8 +3284,8 @@ async function checkPendingPenalties() {
           await bot.sendMessage(user.telegramId,
             `❌ ШТРАФ ПРИМЕНЕН ❌\n\n` +
             `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
-            `💸 Списано ${penaltyAmount} хамяфков\n` +
-            `💰 Текущий баланс: ${newBalance} хамяфков\n\n` +
+            `Списано ${penaltyAmount} хамяфков\n` +
+            `Текущий баланс: ${newBalance} хамяфков\n\n` +
             `⚠️ Не отписывайтесь в течение 7 дней после получения награды!`
           );
 
@@ -3784,7 +3785,7 @@ async function deleteUserTask(chatId: number, user: BotUser, taskId: string) {
     const confirmText = `⚠️ Подтвердите удаление задания
 
 📝 Задание: ${task.title}
-🔗 Ссылка: ${task.link}
+Ссылка: ${task.link}
 👥 Выполнено: ${subscribersGot}/${subscribersNeeded}
 💰 К возврату: ${refundAmount} хамяфков
 
@@ -3872,7 +3873,7 @@ async function notifyAdminTaskDeletion(user: BotUser, task: AdTask, refundAmount
 
 👤 Пользователь: ${user.nickname} (${user.telegramId})
 📝 Задание: ${task.title}
-🔗 Ссылка: ${task.link}
+Ссылка: ${task.link}
 👥 Выполнено: ${subscribersGot}/${subscribersNeeded}
 💰 Возвращено: ${refundAmount} хамяфков
 📅 Дата удаления: ${new Date().toLocaleString('ru-RU')}`;
@@ -4532,7 +4533,7 @@ async function showAdminMenu(chatId: number) {
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: `📋 Апелляции (${appealedProofs.length})`, callback_data: 'view_appeals' }],
+      [{ text: `Апелляции (${appealedProofs.length})`, callback_data: 'view_appeals' }],
       [{ text: '📊 Статистика', callback_data: 'view_stats' }],
       [{ text: '🔙 Закрыть', callback_data: 'admin_menu' }] // Corrected callback_data to 'admin_menu' to go back
     ]
@@ -4550,7 +4551,7 @@ async function showAppeals(chatId: number) {
       return;
     }
 
-    let appealsText = `📋 Апелляции (${appealedProofs.length})\n\n`;
+    let appealsText = `Апелляции (${appealedProofs.length})\n\n`;
 
     const buttons = [];
 
@@ -6455,9 +6456,9 @@ async function showClanStatsMenu(chatId: number, user: BotUser) {
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: 'По казне (хамяфкам)', callback_data: 'clan_stats_treasury' }],
-      [{ text: 'Армия хамяков (топ-100)', callback_data: 'clan_stats_army' }],
-      [{ text: 'Назад к кланам', callback_data: 'back_to_clan' }]
+      [{ text: 'Топ кланы по хамяфкам', callback_data: 'clan_stats_treasury' }],
+      [{ text: 'По армии хомякам', callback_data: 'clan_stats_army' }],
+      [{ text: 'Назад', callback_data: 'back_to_clan' }]
     ]
   };
 
@@ -6682,18 +6683,17 @@ async function showClanShop(chatId: number, user: BotUser) {
       return;
     }
 
-    const shopText = `🛒 Клановый магазин\n\n` +
-                    `⚔️ Армия хамяков\n` +
+    const shopText = `Клановый магазин\n\n` +
+                    `Армия хамяков\n` +
                     `Цена: 10 хамяфков за 1 боевого хамяка\n\n` +
-                    `💰 Казна клана: ${userClan.treasury || '0'} хамяфков\n` +
-                    `⚔️ Армия: ${userClan.armyHamsters || '0'} хамяков\n\n` +
-                    `Чтобы купить армию хамяков, напишите:\n` +
-                    `купить [количество]\n\n` +
-                    `Пример: купить 5`;
+                    `Казна клана: ${userClan.treasury || '0'} хамяфков\n` +
+                    `Армия: ${userClan.armyHamsters || '0'} хамяков\n\n` +
+                    `Для покупки армии хамяков напишите количество:\n\n` +
+                    `Пример: 5`;
 
     const keyboard = {
       inline_keyboard: [
-        [{ text: '↩️ Назад к клану', callback_data: 'my_clan' }]
+        [{ text: 'Назад к клану', callback_data: 'my_clan' }]
       ]
     };
 
@@ -6711,11 +6711,11 @@ async function startBuyArmyHamsters(chatId: number, user: BotUser) {
   });
 
   await bot.sendMessage(chatId, 
-    `🐹 Покупка армии хамяков\n\n` +
-    `Введите количество хамяков для армии, которых хотите купить:\n\n` +
-    `💰 Цена: 10 хамяфков = 1 хамяк армии\n` +
+    `Покупка армии хамяков\n\n` +
+    `Введите количество хамяков для армии:\n\n` +
+    `Цена: 10 хамяфков = 1 хамяк армии\n` +
     `Минимум: 1 хамяк армии (10 хамяфков)\n\n` +
-    `Пример: Чтобы купить 100 хамяков для армии, напишите "100"`
+    `Пример: 100`
   );
 }
 
@@ -6773,6 +6773,11 @@ async function handleTreasuryInput(chatId: number, user: BotUser, amountText: st
 }
 
 // Обработать покупку армии хамяков
+// Handle direct army purchase from shop
+async function handleDirectArmyPurchase(chatId: number, user: BotUser, amountText: string) {
+  await handleArmyHamstersInput(chatId, user, amountText);
+}
+
 async function handleArmyHamstersInput(chatId: number, user: BotUser, amountText: string) {
   try {
     const armyAmount = parseInt(amountText);
