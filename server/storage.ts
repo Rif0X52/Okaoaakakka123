@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
 import { notifyAdminTaskCreated, notifyAdminClanCreated, notifyAdminClanDeleted } from "./notifications";
+import { log } from "@shared/utils"; // Assuming log utility is available
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -55,7 +56,7 @@ export interface IStorage {
   getChats(): Promise<Chat[]>;
   getChat(telegramChatId: string): Promise<Chat | null>;
   updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null>;
-  
+
   // Chat settings methods
   getChatSettings(chatId: string): Promise<any | null>;
   updateChatSettings(chatId: string, settings: any): Promise<any | null>;
@@ -101,7 +102,7 @@ export interface IStorage {
   getClan(clanId: string): Promise<any | null>;
   getClanByName(name: string): Promise<any | null>;
   updateClan(clanId: string, updates: any): Promise<any | null>;
-  deleteClan(clanId: string): Promise<boolean>;
+  deleteClan(clanId: string, deletedById?: string): Promise<boolean>;
   getUserClan(userId: string): Promise<any | null>;
   createClanMembership(membershipData: any): Promise<any>;
   getClanMembers(clanId: string): Promise<any[]>;
@@ -110,6 +111,14 @@ export interface IStorage {
   createClanBonus(bonusData: any): Promise<any>;
   addToTreasury(clanId: string, amount: number): Promise<any | null>;
   getAllClans(): Promise<any[]>;
+
+  // Clan join request methods
+  createClanJoinRequest(requestData: any): Promise<any>;
+  getClanJoinRequests(clanId: string): Promise<any[]>;
+  getUserClanJoinRequest(userId: string, clanId: string): Promise<any | null>;
+  updateClanJoinRequest(requestId: string, updates: any): Promise<any | null>;
+  isUserClanAdmin(userId: string, clanId: string): Promise<boolean>;
+  setClanDeputy(clanId: string, deputyId: string | null): Promise<any | null>;
 
   // Chat mute methods
   createChatMute(muteData: any): Promise<any>;
@@ -1010,7 +1019,8 @@ export class FileStorage implements IStorage {
       ownerId: clanData.ownerId,
       treasury: clanData.treasury || '0',
       maxMembers: clanData.maxMembers || '10',
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      armyHamsters: '0' // Initialize armyHamsters
     };
     this.clans.push(clan);
     await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
@@ -1203,7 +1213,7 @@ export class FileStorage implements IStorage {
     // Add new mute
     chatMutes.push(mute);
     await this.writeJsonFile(join(this.dataDir, 'chat_mutes.json'), chatMutes);
-    
+
     return mute;
   }
 
@@ -1211,7 +1221,7 @@ export class FileStorage implements IStorage {
     try {
       const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
       const chatMutes = Array.isArray(data) ? data : [];
-      
+
       const now = new Date();
       const mute = chatMutes.find(
         m => m.chatId === chatId && 
@@ -1219,7 +1229,7 @@ export class FileStorage implements IStorage {
              m.isActive === true &&
              new Date(m.muteUntil) > now
       );
-      
+
       return mute || null;
     } catch (error) {
       return null;
@@ -1230,7 +1240,7 @@ export class FileStorage implements IStorage {
     try {
       const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
       const chatMutes = Array.isArray(data) ? data : [];
-      
+
       const muteIndex = chatMutes.findIndex(m => m.id === muteId);
       if (muteIndex === -1) {
         return null;
@@ -1238,7 +1248,7 @@ export class FileStorage implements IStorage {
 
       chatMutes[muteIndex].isActive = false;
       await this.writeJsonFile(join(this.dataDir, 'chat_mutes.json'), chatMutes);
-      
+
       return chatMutes[muteIndex];
     } catch (error) {
       return null;
@@ -1249,7 +1259,7 @@ export class FileStorage implements IStorage {
     try {
       const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
       const chatMutes = Array.isArray(data) ? data : [];
-      
+
       const now = new Date();
       return chatMutes.filter(m => 
         m.isActive === true && 
@@ -1281,7 +1291,7 @@ export class FileStorage implements IStorage {
     // Add new admin
     chatAdmins.push(admin);
     await this.writeJsonFile(join(this.dataDir, 'chat_admins.json'), chatAdmins);
-    
+
     return admin;
   }
 
@@ -1309,18 +1319,18 @@ export class FileStorage implements IStorage {
     try {
       const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
       let chatAdmins = Array.isArray(data) ? data : [];
-      
+
       const adminIndex = chatAdmins.findIndex(admin => 
         admin.chatId === chatId && admin.userId === userId
       );
-      
+
       if (adminIndex === -1) {
         return null;
       }
-      
+
       const removedAdmin = chatAdmins.splice(adminIndex, 1)[0];
       await this.writeJsonFile(join(this.dataDir, 'chat_admins.json'), chatAdmins);
-      
+
       return removedAdmin;
     } catch (error) {
       return null;
@@ -1334,7 +1344,7 @@ export class FileStorage implements IStorage {
 
   async updateChatSettings(chatId: string, updates: any): Promise<any | null> {
     let settingsIndex = this.chatSettings.findIndex(settings => settings.chatId === chatId);
-    
+
     if (settingsIndex === -1) {
       // Create new settings if not exists
       const newSettings = {
@@ -1386,11 +1396,11 @@ export class FileStorage implements IStorage {
   async deleteCustomRole(roleId: string): Promise<boolean> {
     const initialLength = this.customRoles.length;
     this.customRoles = this.customRoles.filter(role => role.id !== roleId);
-    
+
     if (this.customRoles.length === initialLength) {
       return false; // Role not found
     }
-    
+
     await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
     return true;
   }
@@ -1407,7 +1417,7 @@ export class FileStorage implements IStorage {
   async updateCustomRole(roleId: string, updates: any): Promise<any | null> {
     const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
     if (roleIndex === -1) return null;
-    
+
     this.customRoles[roleIndex] = {
       ...this.customRoles[roleIndex],
       ...updates,
@@ -1420,11 +1430,11 @@ export class FileStorage implements IStorage {
   async deleteCustomRole(roleId: string): Promise<boolean> {
     const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
     if (roleIndex === -1) return false;
-    
+
     this.customRoles.splice(roleIndex, 1);
     // Also remove all assignments for this role
     this.roleAssignments = this.roleAssignments.filter(assignment => assignment.roleId !== roleId);
-    
+
     await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
     return true;
@@ -1451,7 +1461,7 @@ export class FileStorage implements IStorage {
       assignment => assignment.chatId === chatId && assignment.userId === userId && assignment.roleId === roleId
     );
     if (assignmentIndex === -1) return null;
-    
+
     const removedAssignment = this.roleAssignments.splice(assignmentIndex, 1)[0];
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
     return removedAssignment;
@@ -1461,7 +1471,7 @@ export class FileStorage implements IStorage {
     const userAssignments = this.roleAssignments.filter(
       assignment => assignment.chatId === chatId && assignment.userId === userId
     );
-    
+
     const roles = [];
     for (const assignment of userAssignments) {
       const role = await this.getCustomRole(assignment.roleId);
@@ -1492,7 +1502,7 @@ export class FileStorage implements IStorage {
   async getUserPermissions(chatId: string, userId: string): Promise<string[]> {
     const userRoles = await this.getUserRoles(chatId, userId);
     const allPermissions = new Set<string>();
-    
+
     userRoles.forEach(role => {
       try {
         const permissions = JSON.parse(role.permissions || '[]');
@@ -1501,8 +1511,34 @@ export class FileStorage implements IStorage {
         // Ignore invalid JSON
       }
     });
-    
+
     return Array.from(allPermissions);
+  }
+
+  // This method was updated to initialize armyHamsters field for existing clans.
+  async initializeData() {
+    try {
+      await this.loadData();
+
+      // Инициализация поля armyHamsters для существующих кланов
+      let clansUpdated = false;
+      for (const clan of this.clans) {
+        if (!clan.armyHamsters) {
+          clan.armyHamsters = '0';
+          clansUpdated = true;
+        }
+      }
+
+      if (clansUpdated) {
+        await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
+        log('Initialized armyHamsters field for existing clans');
+      }
+
+      log('JSON storage initialized successfully');
+    } catch (error) {
+      log(`Failed to initialize JSON storage: ${error}`);
+      throw error;
+    }
   }
 }
 

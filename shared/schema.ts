@@ -119,6 +119,7 @@ export const clans = pgTable("clans", {
   deputyId: text("deputy_id"),
   treasury: text("treasury").default("0"),
   maxMembers: text("max_members").default("10"),
+  armyHamsters: text("army_hamsters").default("0"),
   createdAt: text("created_at").notNull().default(sql`now()`),
 });
 

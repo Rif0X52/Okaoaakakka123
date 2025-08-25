@@ -618,6 +618,8 @@ export function setupBot() {
           await handleDeputyNicknameInput(Number(chatId), user, text);
         } else if (user.registrationStep && user.registrationStep.startsWith('removing_member_')) {
           await handleRemoveMemberNicknameInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'buying_army_hamsters') {
+          await handleArmyHamstersInput(Number(chatId), user, text);
         }
       }
 
@@ -840,6 +842,15 @@ export function setupBot() {
           break;
         case 'clan_stats_treasury':
           await showClanStatsByTreasury(chatId, user);
+          break;
+        case 'clan_stats_army':
+          await showClanStatsByArmy(chatId, user);
+          break;
+        case 'clan_shop':
+          await showClanShop(chatId, user);
+          break;
+        case 'buy_army_hamsters':
+          await startBuyArmyHamsters(chatId, user);
           break;
         default:
           // Handle account switching
@@ -6105,7 +6116,8 @@ async function showMyClan(chatId: number, user: BotUser) {
       clanText += `Заместитель: ${deputyUser.nickname}\n`;
     }
     clanText += `Участников: ${membersCount}/${userClan.maxMembers}\n`;
-    clanText += `Казна: ${userClan.treasury} хамяфков`;
+    clanText += `Казна: ${userClan.treasury} хамяфков\n`;
+    clanText += `🐹 Армия хамяков: ${userClan.armyHamsters || '0'}`;
 
     const buttons = [];
 
@@ -6119,6 +6131,12 @@ async function showMyClan(chatId: number, user: BotUser) {
     buttons.push([{
       text: 'Пополнить казну',
       callback_data: 'add_to_treasury'
+    }]);
+
+    // Кнопка магазина клана
+    buttons.push([{
+      text: '🛒 Клановый магазин',
+      callback_data: 'clan_shop'
     }]);
 
     // Админские кнопки (владелец и заместитель)
@@ -6417,6 +6435,7 @@ async function showClanStatsMenu(chatId: number, user: BotUser) {
   const keyboard = {
     inline_keyboard: [
       [{ text: 'По казне (хамяфкам)', callback_data: 'clan_stats_treasury' }],
+      [{ text: 'Армия хамяков (топ-100)', callback_data: 'clan_stats_army' }],
       [{ text: 'Назад к кланам', callback_data: 'back_to_clan' }]
     ]
   };
@@ -6489,6 +6508,72 @@ async function showClanStatsByTreasury(chatId: number, user: BotUser) {
   }
 }
 
+// Показать статистику кланов по армии хамяков
+async function showClanStatsByArmy(chatId: number, user: BotUser) {
+  try {
+    const allClans = await storage.getClansByArmyHamsters();
+
+    if (allClans.length === 0) {
+      await bot.sendMessage(chatId, 'Пока нет кланов с армией хамяков.');
+      return;
+    }
+
+    let statsText = `🐹 АРМИЯ ХАМЯКОВ - ТОП 100\n\n`;
+
+    // Показываем до 100 кланов
+    for (let i = 0; i < Math.min(100, allClans.length); i++) {
+      const clan = allClans[i];
+      const position = i + 1;
+      const armySize = parseInt(clan.armyHamsters || '0');
+
+      if (armySize > 0) {
+        const trophy = position === 1 ? '🥇' : position === 2 ? '🥈' : position === 3 ? '🥉' : `${position}.`;
+        statsText += `${trophy} ${clan.name} - ${armySize} хамяков\n`;
+      }
+    }
+
+    if (statsText === `🐹 АРМИЯ ХАМЯКОВ - ТОП 100\n\n`) {
+      statsText += 'Пока ни один клан не купил армию хамяков.\n\nБудьте первыми! Купите хамяков в клановом магазине.';
+    }
+
+    // Если статистика слишком длинная, разбиваем на части
+    if (statsText.length > 4000) {
+      const firstPart = statsText.substring(0, 4000);
+      const lastNewline = firstPart.lastIndexOf('\n');
+      const firstMessage = firstPart.substring(0, lastNewline);
+
+      await bot.sendMessage(chatId, firstMessage);
+
+      const remainingText = statsText.substring(lastNewline + 1);
+      if (remainingText.length > 0) {
+        const keyboard = {
+          inline_keyboard: [
+            [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
+          ]
+        };
+        await bot.sendMessage(chatId, remainingText, { reply_markup: keyboard });
+      } else {
+        const keyboard = {
+          inline_keyboard: [
+            [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
+          ]
+        };
+        await bot.sendMessage(chatId, 'Статистика завершена.', { reply_markup: keyboard });
+      }
+    } else {
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: 'Назад к статистике', callback_data: 'clan_stats' }]
+        ]
+      };
+      await bot.sendMessage(chatId, statsText, { reply_markup: keyboard });
+    }
+  } catch (error) {
+    log(`Error showing clan army stats: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке статистики армии хамяков.');
+  }
+}
+
 // Показать статистику кланов по участникам
 async function showClanStatsByMembers(chatId: number, user: BotUser) {
   try {
@@ -6549,6 +6634,52 @@ async function handleAddToTreasury(chatId: number, user: BotUser) {
   );
 }
 
+// Показать магазин клана
+async function showClanShop(chatId: number, user: BotUser) {
+  try {
+    const userClan = await storage.getUserClan(user.id);
+
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане.');
+      return;
+    }
+
+    const shopText = `🛒 КЛАНОВЫЙ МАГАЗИН\n\n` +
+      `🐹 Армия хамяков\n\n` +
+      `Увеличьте силу своего клана, покупая хамяков для армии!\n\n` +
+      `💰 Цена: 10 хамяфков = 1 хамяк армии\n` +
+      `📊 Текущая армия: ${userClan.armyHamsters || '0'} хамяков\n\n` +
+      `Покупка армии хамяков поднимет ваш клан в рейтинге "Армия хамяков"!`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '🐹 Купить хамяков для армии', callback_data: 'buy_army_hamsters' }],
+        [{ text: '↩️ Назад к клану', callback_data: 'my_clan' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, shopText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing clan shop: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке магазина.');
+  }
+}
+
+// Начать покупку армии хамяков
+async function startBuyArmyHamsters(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'buying_army_hamsters'
+  });
+
+  await bot.sendMessage(chatId, 
+    `🐹 Покупка армии хамяков\n\n` +
+    `Введите количество хамяков для армии, которых хотите купить:\n\n` +
+    `💰 Цена: 10 хамяфков = 1 хамяк армии\n` +
+    `Минимум: 1 хамяк армии (10 хамяфков)\n\n` +
+    `Пример: Чтобы купить 100 хамяков для армии, напишите "100"`
+  );
+}
+
 async function handleTreasuryInput(chatId: number, user: BotUser, amountText: string) {
   try {
     const amount = parseInt(amountText);
@@ -6599,6 +6730,65 @@ async function handleTreasuryInput(chatId: number, user: BotUser, amountText: st
   } catch (error) {
     log(`Error handling treasury input: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при пополнении казны.');
+  }
+}
+
+// Обработать покупку армии хамяков
+async function handleArmyHamstersInput(chatId: number, user: BotUser, amountText: string) {
+  try {
+    const armyAmount = parseInt(amountText);
+
+    if (isNaN(armyAmount) || armyAmount < 1) {
+      await bot.sendMessage(chatId, 'Неверное количество! Введите число больше или равное 1:');
+      return;
+    }
+
+    const totalCost = armyAmount * 10; // 1 хамяк армии = 10 хамяфков
+    const userBalance = parseInt(user.hamsters || '0');
+
+    if (userBalance < totalCost) {
+      await bot.sendMessage(chatId, 
+        `Недостаточно средств!\n\n` +
+        `Требуется: ${totalCost} хамяфков (${armyAmount} хамяков армии × 10)\n` +
+        `Ваш баланс: ${userBalance} хамяфков\n` +
+        `Не хватает: ${totalCost - userBalance} хамяфков`
+      );
+      return;
+    }
+
+    const userClan = await storage.getUserClan(user.id);
+    if (!userClan) {
+      await bot.sendMessage(chatId, 'Вы не состоите в клане!');
+      await storage.updateBotUser(user.id, { registrationStep: 'none' });
+      return;
+    }
+
+    // Списываем с баланса пользователя
+    await storage.addHamsters(user.id, -totalCost);
+
+    // Добавляем хамяков в армию клана
+    await storage.addArmyHamsters(userClan.id, armyAmount);
+
+    // Сбрасываем шаг регистрации
+    await storage.updateBotUser(user.id, { registrationStep: 'none' });
+
+    const newBalance = userBalance - totalCost;
+    const newArmySize = parseInt(userClan.armyHamsters || '0') + armyAmount;
+
+    await bot.sendMessage(chatId, 
+      `🐹 АРМИЯ ХАМЯКОВ ПОПОЛНЕНА!\n\n` +
+      `Куплено: ${armyAmount} хамяков для армии\n` +
+      `Потрачено: ${totalCost} хамяфков\n` +
+      `Ваш баланс: ${newBalance} хамяфков\n\n` +
+      `🏆 Размер армии клана: ${newArmySize} хамяков\n\n` +
+      `Ваш клан поднялся в рейтинге "Армия хамяков"!`
+    );
+
+    // Показываем обновленную информацию о клане
+    setTimeout(() => showMyClan(chatId, user), 2000);
+  } catch (error) {
+    log(`Error handling army hamsters input: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при покупке армии хамяков.');
   }
 }
 
