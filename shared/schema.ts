@@ -20,11 +20,13 @@ export const botUsers = pgTable("bot_users", {
   password: text("password"),
   isRegistered: boolean("is_registered").default(false),
   hamsters: text("hamsters").default("0"),
+  armyHamsters: text("army_hamsters").default("0"),
   registrationStep: text("registration_step").default(""),
   referredBy: text("referred_by"),
   referralCode: text("referral_code"),
   lastDaily: text("last_daily"),
   lastBonusClaim: text("last_bonus_claim"),
+  lastClanBonusClaim: text("last_clan_bonus_claim"),
   createdAt: text("created_at").notNull().default(sql`now()`),
 });
 

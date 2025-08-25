@@ -24,6 +24,8 @@ export interface IStorage {
   updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined>;
   deleteBotUser(id: string): Promise<boolean>;
   addHamsters(userId: string, amount: number): Promise<BotUser | null>;
+  getUserArmyHamsters(userId: string): Promise<string | null>;
+  addUserArmyHamsters(userId: string, amount: number): Promise<void>;
   getBotUserByReferralCode(code: string): Promise<BotUser | null>;
   generateReferralCode(userId: string): Promise<string | null>;
 
@@ -115,6 +117,7 @@ export interface IStorage {
   createClanBonus(bonusData: any): Promise<any>;
   addToTreasury(clanId: string, amount: number): Promise<any | null>;
   getAllClans(): Promise<any[]>;
+  getClansByArmyHamsters(): Promise<any[]>;
 
   // Clan join request methods
   createClanJoinRequest(requestData: any): Promise<any>;
@@ -381,6 +384,7 @@ export class FileStorage implements IStorage {
       referralCode: null, // Initialize referral code
       referredBy: insertBotUser.referredBy ?? null, // Properly set referredBy
       lastBonusClaim: insertBotUser.lastBonusClaim ?? null, // Fix undefined issue
+      armyHamsters: insertBotUser.armyHamsters ?? "0" // Initialize armyHamsters
     };
     this.botUsers.push(botUser);
     await this.saveBotUsers(this.botUsers);
@@ -425,6 +429,20 @@ export class FileStorage implements IStorage {
     } catch (error) {
       console.error('Error adding hamsters:', error);
       return null;
+    }
+  }
+
+  async getUserArmyHamsters(userId: string): Promise<string | null> {
+    const user = await this.getBotUser(userId);
+    return user?.armyHamsters || '0';
+  }
+
+  async addUserArmyHamsters(userId: string, amount: number): Promise<void> {
+    const user = await this.getBotUser(userId);
+    if (user) {
+      const currentAmount = parseInt(user.armyHamsters || '0');
+      const newAmount = Math.max(0, currentAmount + amount);
+      await this.updateBotUser(userId, { armyHamsters: newAmount.toString() });
     }
   }
 
@@ -1155,6 +1173,11 @@ export class FileStorage implements IStorage {
     return this.clans;
   }
 
+  async getClansByArmyHamsters(): Promise<any[]> {
+    // Implement clan sorting by army hamsters
+    return this.clans?.sort((a, b) => parseInt(b.armyHamsters || '0') - parseInt(a.armyHamsters || '0')) || [];
+  }
+
   // Clan join request methods
   async createClanJoinRequest(requestData: any): Promise<any> {
     const request = {
@@ -1178,10 +1201,10 @@ export class FileStorage implements IStorage {
   }
 
   async updateClanJoinRequest(requestId: string, updates: any): Promise<any | null> {
-    const requestIndex = this.clanJoinRequests.findIndex(req => req.id === requestId);
-    if (requestIndex !== -1) {
+    const requestIndex = this.clanJoinRequests?.findIndex(req => req.id === requestId);
+    if (requestIndex !== undefined && requestIndex >= 0 && this.clanJoinRequests) {
       this.clanJoinRequests[requestIndex] = { ...this.clanJoinRequests[requestIndex], ...updates };
-      await this.writeJsonFile(join(this.dataDir, 'clan_join_requests.json'), this.clanJoinRequests);
+      await this.save(); // Assuming save() writes all data files
       return this.clanJoinRequests[requestIndex];
     }
     return null;
@@ -1189,7 +1212,7 @@ export class FileStorage implements IStorage {
 
   async isUserClanAdmin(userId: string, clanId: string): Promise<boolean> {
     const clan = await this.getClan(clanId);
-    return clan && (clan.ownerId === userId || clan.deputyId === userId);
+    return clan ? (clan.ownerId === userId || clan.deputyId === userId) : false;
   }
 
   async setClanDeputy(clanId: string, deputyId: string | null): Promise<any | null> {
@@ -1543,6 +1566,27 @@ export class FileStorage implements IStorage {
       log(`Failed to initialize JSON storage: ${error}`);
       throw error;
     }
+  }
+
+  // Helper to save all data (assuming this is needed for updates like clan join requests)
+  private async save(): Promise<void> {
+    await this.writeJsonFile(this.usersFile, this.users);
+    await this.writeJsonFile(this.botUsersFile, this.botUsers);
+    await this.writeJsonFile(this.adTasksFile, this.adTasks);
+    await this.writeJsonFile(this.adSubscriptionsFile, this.adSubscriptions);
+    await this.writeJsonFile(this.penaltyChecksFile, this.penaltyChecks);
+    await this.writeJsonFile(this.messagesFile, this.messages);
+    await this.writeJsonFile(this.chatsFile, this.chats);
+    await this.writeJsonFile(this.webMessagesFile, this.webMessages);
+    await this.writeJsonFile(this.reactionSubmissionsFile, this.reactionSubmissions);
+    await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
+    await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
+    await this.writeJsonFile(join(this.dataDir, 'clan_bonuses.json'), this.clanBonuses);
+    await this.writeJsonFile(join(this.dataDir, 'clan_join_requests.json'), this.clanJoinRequests);
+    await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
+    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
+    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    // Add other files if necessary
   }
 }
 
