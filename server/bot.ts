@@ -1233,6 +1233,7 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
+    [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
     [{ text: 'Поддержка', url: 'https://t.me/cat10010' }]
   ];
 
@@ -5906,8 +5907,8 @@ async function showCommands(chatId: number, user: BotUser) {
 • х показать создателя - Показать создателя в списке админов
 • х фейк создатель (в ответ) - Назначить пользователя фейковым создателем
 
-💰 Покупка армии хамяков:
-• купить [количество] - Покупка армии хамяков для клана
+Пожертвование армии клану:
+• [количество] - Пожертвование армии хамяков клану
 
 ℹ️ Примечания:
 • Рулетка работает только в групповых чатах
@@ -5958,7 +5959,7 @@ async function showClanMenu(chatId: number, user: BotUser) {
         inline_keyboard: [
           [{ text: '🏰 Мой клан', callback_data: 'my_clan' }],
           [{ text: '📊 Статистика кланов', callback_data: 'clan_stats' }],
-          [{ text: '🛒 Клановый магазин', callback_data: 'clan_shop' }],
+          [{ text: 'Пожертвовать армию', callback_data: 'clan_shop' }],
           [{ text: '↩️ Назад в главное меню', callback_data: 'back_to_main' }]
         ]
       };
@@ -5975,7 +5976,6 @@ async function showClanMenu(chatId: number, user: BotUser) {
           [{ text: '➕ Создать клан', callback_data: 'create_clan' }],
           [{ text: '🔍 Присоединиться к клану', callback_data: 'join_clan' }],
           [{ text: '📊 Статистика кланов', callback_data: 'clan_stats' }],
-          [{ text: '🛒 Клановый магазин', callback_data: 'clan_shop' }],
           [{ text: '↩️ Назад в главное меню', callback_data: 'back_to_main' }]
         ]
       };
@@ -6139,7 +6139,7 @@ async function showMyClan(chatId: number, user: BotUser) {
     }
     clanText += `Участников: ${membersCount}/${userClan.maxMembers}\n`;
     clanText += `Казна: ${userClan.treasury} хамяфков\n`;
-    clanText += `🐹 Армия хамяков: ${userClan.armyHamsters || '0'}`;
+    clanText += `Армия хамяков: ${userClan.armyHamsters || '0'}`;
 
     const buttons = [];
 
@@ -6155,11 +6155,13 @@ async function showMyClan(chatId: number, user: BotUser) {
       callback_data: 'add_to_treasury'
     }]);
 
-    // Кнопка магазина клана
-    buttons.push([{
-      text: '🛒 Клановый магазин',
-      callback_data: 'clan_shop'
-    }]);
+    // Кнопка пожертвования армии (только для владельца и заместителя)
+    if (isAdmin) {
+      buttons.push([{
+        text: 'Пожертвовать армию',
+        callback_data: 'clan_shop'
+      }]);
+    }
 
     // Админские кнопки (владелец и заместитель)
     if (isAdmin) {
@@ -6546,7 +6548,7 @@ async function showClanStatsByArmy(chatId: number, user: BotUser) {
     //   parseInt(b.armyHamsters || '0') - parseInt(a.armyHamsters || '0')
     // );
 
-    let statsText = `🐹 АРМИЯ ХАМЯКОВ - ТОП 100\n\n`;
+    let statsText = `АРМИЯ ХАМЯКОВ - ТОП 100\n\n`;
 
     // Показываем до 100 кланов
     for (let i = 0; i < Math.min(100, allClans.length); i++) {
@@ -6560,7 +6562,7 @@ async function showClanStatsByArmy(chatId: number, user: BotUser) {
       }
     }
 
-    if (statsText === `🐹 АРМИЯ ХАМЯКОВ - ТОП 100\n\n`) {
+    if (statsText === `АРМИЯ ХАМЯКОВ - ТОП 100\n\n`) {
       statsText += 'Пока ни один клан не купил армию хамяков.\n\nБудьте первыми! Купите хамяков в клановом магазине.';
     }
 
@@ -6683,12 +6685,12 @@ async function showClanShop(chatId: number, user: BotUser) {
       return;
     }
 
-    const shopText = `Клановый магазин\n\n` +
+    const shopText = `Пожертвование армии клану\n\n` +
                     `Армия хамяков\n` +
                     `Цена: 10 хамяфков за 1 боевого хамяка\n\n` +
                     `Казна клана: ${userClan.treasury || '0'} хамяфков\n` +
-                    `Армия: ${userClan.armyHamsters || '0'} хамяков\n\n` +
-                    `Для покупки армии хамяков напишите количество:\n\n` +
+                    `Армия клана: ${userClan.armyHamsters || '0'} хамяков\n\n` +
+                    `Введите количество хамяков для пожертвования:\n\n` +
                     `Пример: 5`;
 
     const keyboard = {
@@ -6711,7 +6713,7 @@ async function startBuyArmyHamsters(chatId: number, user: BotUser) {
   });
 
   await bot.sendMessage(chatId, 
-    `Покупка армии хамяков\n\n` +
+    `Пожертвование армии клану\n\n` +
     `Введите количество хамяков для армии:\n\n` +
     `Цена: 10 хамяфков = 1 хамяк армии\n` +
     `Минимум: 1 хамяк армии (10 хамяфков)\n\n` +
@@ -6811,7 +6813,10 @@ async function handleArmyHamstersInput(chatId: number, user: BotUser, amountText
     await storage.addHamsters(user.id, -totalCost);
 
     // Добавляем хамяков в армию клана
-    await storage.addArmyHamsters(userClan.id, armyAmount);
+    // Добавляем армию хамяков к клану
+    await storage.updateClan(userClan.id, {
+      armyHamsters: (parseInt(userClan.armyHamsters || '0') + armyAmount).toString()
+    });
 
     // Сбрасываем шаг регистрации
     await storage.updateBotUser(user.id, { registrationStep: 'none' });
