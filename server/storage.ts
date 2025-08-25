@@ -1542,7 +1542,7 @@ export class FileStorage implements IStorage {
     return Array.from(allPermissions);
   }
 
-  // This method was updated to initialize armyHamsters field for existing clans.
+  // This method was updated to initialize armyHamsters field for existing clans and users.
   async initializeData() {
     try {
       await this.loadData();
@@ -1559,6 +1559,20 @@ export class FileStorage implements IStorage {
       if (clansUpdated) {
         await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
         log('Initialized armyHamsters field for existing clans');
+      }
+
+      // Инициализация поля armyHamsters для существующих пользователей
+      let usersUpdated = false;
+      for (const user of this.botUsers) {
+        if (!user.armyHamsters) {
+          user.armyHamsters = '0';
+          usersUpdated = true;
+        }
+      }
+
+      if (usersUpdated) {
+        await this.saveBotUsers(this.botUsers);
+        log('Initialized armyHamsters field for existing users');
       }
 
       log('JSON storage initialized successfully');
