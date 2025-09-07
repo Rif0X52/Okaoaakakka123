@@ -621,6 +621,8 @@ export function setupBot() {
           await handleRemoveMemberNicknameInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'buying_army_hamsters') {
           await handleArmyHamstersInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'buying_personal_army') {
+          await handlePersonalArmyInput(Number(chatId), user, text);
         } else if (text.match(/^\d+$/) && parseInt(text) > 0) {
           // Handle direct number input for army purchase if user is in clan shop context
           const userClan = await storage.getUserClan(user.id);
@@ -686,6 +688,9 @@ export function setupBot() {
           break;
         case 'referral_link':
           await showReferralLink(chatId, user);
+          break;
+        case 'personal_army_shop':
+          await showPersonalArmyShop(chatId, user);
           break;
         case 'create_account':
           // Check account limit before allowing new registration
@@ -1201,17 +1206,13 @@ async function showProfile(chatId: number, user: BotUser) {
   profileText += `Никнейм: ${user.nickname}\n`;
   profileText += `ID: ${user.telegramId}\n`;
   profileText += `Хамяфки: ${user.hamsters || '0'}\n`;
-
-  // Show army hamsters if user is in a clan
-  const userClan = await storage.getUserClan(user.id);
-  if (userClan) {
-    profileText += `Армия хамяков: ${userClan.armyHamsters || '0'}\n`;
-  }
+  profileText += `Личная армия: ${user.armyHamsters || '0'}\n`;
   profileText += `\n`;
 
   const keyboard = {
     inline_keyboard: [
       [{ text: 'Дополнительно', callback_data: 'additional_menu' }],
+      [{ text: 'Магазин армии', callback_data: 'personal_army_shop' }],
       [{ text: bonusStatus.available ? 'Бонус (2500)' : `Бонус (${bonusStatus.timeLeft})`, callback_data: 'claim_bonus' }],
       [{ text: 'Донат', callback_data: 'donate_menu' }]
     ]
@@ -5957,8 +5958,8 @@ async function showClanMenu(chatId: number, user: BotUser) {
 
       const keyboard = {
         inline_keyboard: [
-          [{ text: '🏰 Мой клан', callback_data: 'my_clan' }],
-          [{ text: '📊 Статистика кланов', callback_data: 'clan_stats' }],
+          [{ text: 'Мой клан', callback_data: 'my_clan' }],
+          [{ text: 'Статистика кланов', callback_data: 'clan_stats' }],
           [{ text: 'Пожертвовать армию', callback_data: 'clan_shop' }],
           [{ text: '↩️ Назад в главное меню', callback_data: 'back_to_main' }]
         ]
@@ -6155,13 +6156,11 @@ async function showMyClan(chatId: number, user: BotUser) {
       callback_data: 'add_to_treasury'
     }]);
 
-    // Кнопка пожертвования армии (только для владельца и заместителя)
-    if (isAdmin) {
-      buttons.push([{
-        text: 'Пожертвовать армию',
-        callback_data: 'clan_shop'
-      }]);
-    }
+    // Кнопка пожертвования армии для всех участников клана
+    buttons.push([{
+      text: 'Пожертвовать армию',
+      callback_data: 'clan_shop'
+    }]);
 
     // Админские кнопки (владелец и заместитель)
     if (isAdmin) {
@@ -6679,11 +6678,7 @@ async function showClanShop(chatId: number, user: BotUser) {
     const isDeputy = userClan.deputyId === user.id;
     const isAdmin = isOwner || isDeputy;
 
-    if (!isAdmin) {
-      await bot.sendMessage(chatId, 'Только владелец или заместитель клана может покупать армию хамяков.');
-      await showMyClan(chatId, user);
-      return;
-    }
+    // Любой участник клана может жертвовать армию
 
     const shopText = `Пожертвование армии клану\n\n` +
                     `Армия хамяков\n` +
@@ -6771,6 +6766,79 @@ async function handleTreasuryInput(chatId: number, user: BotUser, amountText: st
   } catch (error) {
     log(`Error handling treasury input: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при пополнении казны.');
+  }
+}
+
+// Показать магазин личной армии
+async function showPersonalArmyShop(chatId: number, user: BotUser) {
+  const shopText = `Магазин армии\n\n` +
+                  `Покупка личной армии хамяков\n` +
+                  `Цена: 10 хамяфков за 1 боевого хамяка\n\n` +
+                  `Ваш баланс: ${user.hamsters || '0'} хамяфков\n` +
+                  `Ваша армия: ${user.armyHamsters || '0'} хамяков\n\n` +
+                  `Введите количество хамяков для покупки:\n\n` +
+                  `Пример: 10`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
+    ]
+  };
+
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'buying_personal_army'
+  });
+
+  await bot.sendMessage(chatId, shopText, { reply_markup: keyboard });
+}
+
+// Обработать покупку личной армии
+async function handlePersonalArmyInput(chatId: number, user: BotUser, amountText: string) {
+  try {
+    const armyAmount = parseInt(amountText);
+
+    if (isNaN(armyAmount) || armyAmount < 1) {
+      await bot.sendMessage(chatId, 'Неверное количество! Введите число больше 0:');
+      return;
+    }
+
+    const totalCost = armyAmount * 10; // 10 хамяфков за 1 хамяка армии
+    const userBalance = parseInt(user.hamsters || '0');
+
+    if (userBalance < totalCost) {
+      await bot.sendMessage(chatId, 
+        `Недостаточно средств!\n\n` +
+        `Требуется: ${totalCost} хамяфков\n` +
+        `Ваш баланс: ${userBalance} хамяфков\n` +
+        `Не хватает: ${totalCost - userBalance} хамяфков`
+      );
+      return;
+    }
+
+    // Списываем с баланса пользователя
+    await storage.addHamsters(user.id, -totalCost);
+
+    // Добавляем к личной армии
+    await storage.addUserArmyHamsters(user.id, armyAmount);
+
+    // Сбрасываем шаг регистрации
+    await storage.updateBotUser(user.id, { registrationStep: 'none' });
+
+    const newBalance = userBalance - totalCost;
+    const newArmySize = parseInt(user.armyHamsters || '0') + armyAmount;
+
+    await bot.sendMessage(chatId, 
+      `Покупка завершена!\n\n` +
+      `Куплено: ${armyAmount} боевых хамяков\n` +
+      `Потрачено: ${totalCost} хамяфков\n\n` +
+      `Новый баланс: ${newBalance} хамяфков\n` +
+      `Размер армии: ${newArmySize} хамяков`
+    );
+
+    await showProfile(chatId, user);
+  } catch (error) {
+    log(`Error handling personal army input: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при покупке армии.');
   }
 }
 
