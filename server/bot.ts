@@ -14,6 +14,28 @@ const ADMIN_ID = '5286005736'; // Admin Telegram ID
 const BONUS_AMOUNT = 2500;
 const BONUS_COOLDOWN = 12 * 60 * 60 * 1000; // 12 hours in milliseconds
 
+// Safe number parsing function to handle scientific notation and prevent NaN
+function safeParseInt(value: string | null | undefined, defaultValue: number = 0): number {
+  if (!value) return defaultValue;
+  
+  // Handle scientific notation by using parseFloat first, then Math.floor
+  const floatValue = parseFloat(value);
+  if (isNaN(floatValue) || !isFinite(floatValue)) {
+    return defaultValue;
+  }
+  
+  // Convert to integer, handling very large numbers safely
+  if (floatValue > Number.MAX_SAFE_INTEGER) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  
+  if (floatValue < 0) {
+    return Math.max(0, Math.floor(floatValue));
+  }
+  
+  return Math.floor(floatValue);
+}
+
 // Admin notification functions are now in notifications.ts
 
 // Check bonus availability for user using database storage
@@ -66,7 +88,7 @@ async function handleBonusClaim(telegramId: string, chatId: number) {
       return;
     }
 
-    const currentHamsters = parseInt(user.hamsters || '0');
+    const currentHamsters = safeParseInt(user.hamsters);
     const newBalance = currentHamsters + BONUS_AMOUNT;
     const now = Date.now();
 
@@ -217,7 +239,25 @@ export function setupBot() {
     }
   });
 
-  // Handle /admin_menu command for admins
+  // Handle /admin command for admins
+  bot.onText(/\/admin/, async (msg) => {
+    const chatId = msg.chat.id;
+    const telegramId = msg.from?.id.toString() || '';
+
+    if (telegramId !== ADMIN_ID) {
+      await bot.sendMessage(chatId, 'У вас нет прав для доступа к админ панели.');
+      return;
+    }
+
+    try {
+      await showAdminMenu(chatId);
+    } catch (error: any) {
+      log(`Error handling /admin command: ${error}`);
+      await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте позже.');
+    }
+  });
+
+  // Handle /admin_menu command for admins (for backward compatibility)
   bot.onText(/\/admin_menu/, async (msg) => {
     const chatId = msg.chat.id;
     const telegramId = msg.from?.id.toString() || '';
@@ -1018,6 +1058,44 @@ export function setupBot() {
             }
           }
 
+        // Admin menu callbacks
+        case 'admin_menu':
+          if (telegramId === ADMIN_ID) {
+            await showAdminMenu(chatId);
+          }
+          break;
+        case 'view_stats':
+          if (telegramId === ADMIN_ID) {
+            await showAdminStats(chatId);
+          }
+          break;
+        case 'reset_balance_menu':
+          if (telegramId === ADMIN_ID) {
+            await showResetBalanceMenu(chatId);
+          }
+          break;
+        case 'reset_army_menu':
+          if (telegramId === ADMIN_ID) {
+            await showResetArmyMenu(chatId);
+          }
+          break;
+        case 'ban_user_menu':
+          if (telegramId === ADMIN_ID) {
+            await showBanUserMenu(chatId);
+          }
+          break;
+        case 'reset_balance_by_id':
+        case 'reset_balance_by_nick':
+        case 'reset_balance_all':
+        case 'reset_army_by_id':
+        case 'reset_army_by_nick':
+        case 'reset_army_by_clan':
+        case 'ban_by_id':
+        case 'ban_by_nick':
+          if (telegramId === ADMIN_ID) {
+            await handleAdminAction(chatId, data);
+          }
+          break;
 
           break;
       }
@@ -4531,13 +4609,19 @@ async function showAdminMenu(chatId: number) {
 
 • Апелляции: ${appealedProofs.length} ожидают рассмотрения
 • Статистика пользователей
-• Управление заданиями`;
+• Управление заданиями
+• Обнуление балансов
+• Обнуление армий хамяков
+• Управление банами`;
 
   const keyboard = {
     inline_keyboard: [
       [{ text: `Апелляции (${appealedProofs.length})`, callback_data: 'view_appeals' }],
       [{ text: '📊 Статистика', callback_data: 'view_stats' }],
-      [{ text: '🔙 Закрыть', callback_data: 'admin_menu' }] // Corrected callback_data to 'admin_menu' to go back
+      [{ text: '💰 Обнулить баланс', callback_data: 'reset_balance_menu' }],
+      [{ text: '🐹 Обнулить армию', callback_data: 'reset_army_menu' }],
+      [{ text: '🚫 Бан пользователя', callback_data: 'ban_user_menu' }],
+      [{ text: '🔙 Закрыть', callback_data: 'admin_menu' }]
     ]
   };
 
