@@ -12,13 +12,13 @@ function log(message: string) {
 // Safe number parsing to handle scientific notation and invalid values
 function safeParseInt(value: string | null | undefined, defaultValue: number = 0): number {
   if (!value) return defaultValue;
-  
+
   // Handle scientific notation by using parseFloat first, then Math.floor
   const floatValue = parseFloat(value);
   if (isNaN(floatValue) || !isFinite(floatValue)) {
     return defaultValue;
   }
-  
+
   return Math.floor(floatValue);
 }
 
@@ -46,6 +46,7 @@ export interface IStorage {
   createAdTask(task: InsertAdTask): Promise<AdTask>;
   getAdTasks(): Promise<AdTask[]>;
   getActiveAdTasks(): Promise<AdTask[]>;
+  getAllAdTasks(): Promise<AdTask[]>;
   getAdTask(id: string): Promise<AdTask | null>;
   updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null>;
   deleteAdTask(id: string): Promise<boolean>;
@@ -285,6 +286,12 @@ export class FileStorage implements IStorage {
   async getAdTasks(): Promise<AdTask[]> {
     return this.adTasks;
   }
+
+  // Get all ad tasks (including inactive)
+  async getAllAdTasks(): Promise<AdTask[]> {
+    return this.adTasks;
+  }
+
 
   private async saveAdTasks(adTasks: AdTask[]): Promise<void> {
     this.adTasks = adTasks;

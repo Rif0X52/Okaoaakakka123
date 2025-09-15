@@ -663,6 +663,11 @@ export function setupBot() {
           await handleArmyHamstersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'buying_personal_army') {
           await handlePersonalArmyInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'admin_deleting_task_by_link') {
+          if (user.telegramId === ADMIN_ID) {
+            await handleDeleteTaskByLink(Number(chatId), user, text);
+            await storage.updateBotUser(user.id, { registrationStep: 'none' });
+          }
         } else if (text.match(/^\d+$/) && parseInt(text) > 0) {
           // Handle direct number input for army purchase if user is in clan shop context
           const userClan = await storage.getUserClan(user.id);
@@ -815,6 +820,28 @@ export function setupBot() {
           break;
         case 'view_appeals':
           await showAppeals(chatId);
+          break;
+        case 'view_stats':
+          if (telegramId !== ADMIN_ID) {
+            await bot.sendMessage(chatId, 'У вас нет прав для использования этой функции.');
+            return;
+          }
+          await showAdminStats(chatId);
+          break;
+        case 'reset_balance_menu':
+          if (telegramId !== ADMIN_ID) {
+            await bot.sendMessage(chatId, 'У вас нет прав для использования этой функции.');
+            return;
+          }
+          await showResetBalanceMenu(chatId);
+          break;
+        case 'delete_task_by_link':
+          if (telegramId !== ADMIN_ID) {
+            await bot.sendMessage(chatId, 'У вас нет прав для использования этой функции.');
+            return;
+          }
+          await showDeleteTaskByLinkMenu(chatId);
+          await storage.updateBotUser(user.id, { registrationStep: 'admin_deleting_task_by_link' });
           break;
         case 'login_account':
           await startLogin(chatId);
@@ -4580,6 +4607,7 @@ async function showAdminMenu(chatId: number) {
     inline_keyboard: [
       [{ text: `Апелляции (${appealedProofs.length})`, callback_data: 'view_appeals' }],
       [{ text: '📊 Статистика', callback_data: 'view_stats' }],
+      [{ text: '🗑️ Удалить задание', callback_data: 'delete_task_by_link' }],
       [{ text: '💰 Обнулить баланс', callback_data: 'reset_balance_menu' }],
       [{ text: '🐹 Обнулить армию', callback_data: 'reset_army_menu' }],
       [{ text: '🚫 Бан пользователя', callback_data: 'ban_user_menu' }],
@@ -4588,6 +4616,197 @@ async function showAdminMenu(chatId: number) {
   };
 
   await bot.sendMessage(chatId, adminText, { reply_markup: keyboard });
+}
+
+async function showDeleteTaskByLinkMenu(chatId: number) {
+  const menuText = `🗑️ Удаление задания по ссылке
+
+Отправьте ссылку на канал, чат или пост, задание для которого нужно удалить.
+
+Поддерживаемые форматы:
+• @channel_name
+• https://t.me/channel_name
+• https://t.me/channel_name/message_id
+
+Все задания связанные с этой ссылкой будут удалены!`;
+
+  await bot.sendMessage(chatId, menuText);
+}
+
+async function handleDeleteTaskByLink(chatId: number, adminUser: any, link: string) {
+  try {
+    // Нормализуем ссылку
+    let normalizedLink = link.trim();
+    
+    // Если это username (@channel), преобразуем в t.me ссылку
+    if (normalizedLink.startsWith('@')) {
+      normalizedLink = `https://t.me/${normalizedLink.substring(1)}`;
+    }
+    
+    // Если это просто имя канала без @, добавляем https://t.me/
+    if (!normalizedLink.startsWith('http') && !normalizedLink.startsWith('@')) {
+      normalizedLink = `https://t.me/${normalizedLink}`;
+    }
+
+    // Ищем задания по ссылке
+    const allTasks = await storage.getAllAdTasks();
+    const tasksToDelete = allTasks.filter(task => {
+      if (!task.link) return false;
+      
+      let taskLink = task.link;
+      if (taskLink.startsWith('@')) {
+        taskLink = `https://t.me/${taskLink.substring(1)}`;
+      }
+      
+      // Проверяем точное совпадение или совпадение канала (без message_id)
+      return taskLink === normalizedLink || 
+             taskLink.startsWith(normalizedLink + '/') ||
+             normalizedLink.startsWith(taskLink + '/');
+    });
+
+    if (tasksToDelete.length === 0) {
+      await bot.sendMessage(chatId, 
+        `❌ Задания не найдены!
+
+Для ссылки: ${normalizedLink}
+
+Проверьте правильность ссылки и попробуйте еще раз.`
+      );
+      return;
+    }
+
+    let totalRefund = 0;
+    let deletedCount = 0;
+
+    for (const task of tasksToDelete) {
+      try {
+        // Рассчитываем возврат средств если задание не завершено
+        const subscribersGot = parseInt(task.subscribersGot || '0');
+        const subscribersNeeded = parseInt(task.subscribersNeeded || '0');
+        const rewardPerSubscriber = parseInt(task.rewardPerSubscriber || '0');
+        
+        if (subscribersGot < subscribersNeeded) {
+          const remainingSubscribers = subscribersNeeded - subscribersGot;
+          const refund = remainingSubscribers * rewardPerSubscriber;
+          
+          if (refund > 0) {
+            // Возвращаем средства создателю задания
+            await storage.addHamsters(task.creatorId, refund);
+            totalRefund += refund;
+            
+            // Уведомляем создателя о возврате
+            const creator = await storage.getBotUser(task.creatorId);
+            if (creator) {
+              try {
+                await bot.sendMessage(creator.telegramId,
+                  `⚠️ Ваше задание удалено администратором!
+
+📝 Задание: ${task.title}
+🔗 Ссылка: ${task.link}
+💰 Возвращено: ${refund} хамяфков
+
+Причина: Удаление по запросу администратора`
+                );
+              } catch (error) {
+                log(`Could not notify task creator ${creator.nickname}: ${error}`);
+              }
+            }
+          }
+        }
+
+        // Помечаем задание как неактивное
+        await storage.updateAdTask(task.id, { isActive: false });
+        deletedCount++;
+        
+        log(`Admin deleted task: ${task.title} by ${task.creatorId}, refund: ${totalRefund}`);
+      } catch (error) {
+        log(`Error deleting task ${task.id}: ${error}`);
+      }
+    }
+
+    await bot.sendMessage(chatId,
+      `✅ Задания успешно удалены!
+
+🔗 Ссылка: ${normalizedLink}
+📋 Удалено заданий: ${deletedCount}
+💰 Общий возврат: ${totalRefund} хамяфков
+
+Все создатели заданий уведомлены о возврате средств.`
+    );
+
+    // Уведомляем админа в логах
+    await notifyAdminTasksDeletion(adminUser, normalizedLink, deletedCount, totalRefund);
+
+  } catch (error) {
+    log(`Error in handleDeleteTaskByLink: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при удалении заданий. Попробуйте позже.');
+  }
+}
+
+async function notifyAdminTasksDeletion(admin: any, link: string, deletedCount: number, totalRefund: number) {
+  try {
+    const adminMessage = `🗑️ Админ удалил задания!
+
+👤 Администратор: ${admin.nickname} (${admin.telegramId})
+🔗 Ссылка: ${link}
+📋 Удалено заданий: ${deletedCount}
+💰 Общий возврат: ${totalRefund} хамяфков
+📅 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await notifyAllAdmins(adminMessage);
+    log(`Admin tasks deletion notification sent: ${deletedCount} tasks deleted by ${admin.nickname}`);
+  } catch (error) {
+    log(`Error sending admin tasks deletion notification: ${error}`);
+  }
+}
+
+async function showAdminStats(chatId: number) {
+  try {
+    const allUsers = await storage.getBotUsers();
+    const registeredUsers = allUsers.filter(user => user.isRegistered);
+    const allTasks = await storage.getAllAdTasks();
+    const activeTasks = allTasks.filter(task => task.isActive);
+    
+    const totalHamsters = registeredUsers.reduce((sum, user) => sum + parseInt(user.hamsters || '0'), 0);
+    
+    const statsText = `📊 Статистика бота
+
+👥 Пользователи:
+• Всего: ${allUsers.length}
+• Зарегистрированных: ${registeredUsers.length}
+
+📋 Задания:
+• Всего: ${allTasks.length}
+• Активных: ${activeTasks.length}
+
+💰 Экономика:
+• Общий баланс: ${totalHamsters.toLocaleString()} хамяфков
+• Средний баланс: ${Math.round(totalHamsters / (registeredUsers.length || 1)).toLocaleString()} хамяфков
+
+📅 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '🔙 Назад', callback_data: 'admin_menu' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, statsText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing admin stats: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке статистики.');
+  }
+}
+
+async function showResetBalanceMenu(chatId: number) {
+  const menuText = `💰 Обнуление баланса
+
+Введите никнейм пользователя для обнуления баланса:
+
+⚠️ ВНИМАНИЕ: Это действие необратимо!
+Баланс пользователя будет установлен в 0 хамяфков.`;
+
+  await bot.sendMessage(chatId, menuText);
 }
 
 async function showAppeals(chatId: number) {
