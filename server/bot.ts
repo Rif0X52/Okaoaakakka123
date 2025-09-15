@@ -1058,44 +1058,6 @@ export function setupBot() {
             }
           }
 
-        // Admin menu callbacks
-        case 'admin_menu':
-          if (telegramId === ADMIN_ID) {
-            await showAdminMenu(chatId);
-          }
-          break;
-        case 'view_stats':
-          if (telegramId === ADMIN_ID) {
-            await showAdminStats(chatId);
-          }
-          break;
-        case 'reset_balance_menu':
-          if (telegramId === ADMIN_ID) {
-            await showResetBalanceMenu(chatId);
-          }
-          break;
-        case 'reset_army_menu':
-          if (telegramId === ADMIN_ID) {
-            await showResetArmyMenu(chatId);
-          }
-          break;
-        case 'ban_user_menu':
-          if (telegramId === ADMIN_ID) {
-            await showBanUserMenu(chatId);
-          }
-          break;
-        case 'reset_balance_by_id':
-        case 'reset_balance_by_nick':
-        case 'reset_balance_all':
-        case 'reset_army_by_id':
-        case 'reset_army_by_nick':
-        case 'reset_army_by_clan':
-        case 'ban_by_id':
-        case 'ban_by_nick':
-          if (telegramId === ADMIN_ID) {
-            await handleAdminAction(chatId, data);
-          }
-          break;
 
           break;
       }
@@ -1971,7 +1933,7 @@ async function showEarnChannels(chatId: number, user: BotUser) {
     const buttons = [];
 
     for (const task of availableChannels.slice(0, 10)) {
-      const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+      const remainingSubscribers = safeParseInt(task.subscribersNeeded) - safeParseInt(task.subscribersGot);
       if (remainingSubscribers <= 0) continue;
 
       earnText += `${task.title}\n`;
@@ -2032,7 +1994,7 @@ async function showEarnPostViews(chatId: number, user: BotUser) {
   const buttons = [];
 
   for (const task of availablePostViews.slice(0, 10)) {
-    const remainingViews = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+    const remainingViews = safeParseInt(task.subscribersNeeded) - safeParseInt(task.subscribersGot);
     if (remainingViews <= 0) continue;
 
     earnText += `${task.title}\n`;
@@ -2106,7 +2068,7 @@ async function showEarnChats(chatId: number, user: BotUser) {
     const buttons = [];
 
     for (const task of availableChats.slice(0, 10)) {
-      const remainingSubscribers = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
+      const remainingSubscribers = safeParseInt(task.subscribersNeeded) - safeParseInt(task.subscribersGot);
       if (remainingSubscribers <= 0) continue;
 
       earnText += `${task.title}\n`;
@@ -2239,8 +2201,8 @@ async function viewPost(chatId: number, user: BotUser, taskId: string) {
     }
 
     // Check if task still has budget
-    const rewardAmount = parseInt(task.rewardPerSubscriber || '100');
-    if (parseInt(task.remainingAmount || '0') < rewardAmount) {
+    const rewardAmount = safeParseInt(task.rewardPerSubscriber, 100);
+    if (safeParseInt(task.remainingAmount) < rewardAmount) {
       await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
       return;
     }
@@ -2349,7 +2311,7 @@ async function checkSubscription(chatId: number, user: BotUser, taskId: string) 
 
     // Check if task still has budget
     const rewardAmount = parseInt(task.rewardPerSubscriber || '600');
-    if (parseInt(task.remainingAmount || '0') < rewardAmount) {
+    if (safeParseInt(task.remainingAmount) < rewardAmount) {
       await bot.sendMessage(chatId, 'К сожалению, бюджет этого задания исчерпан.');
       return;
     }
@@ -2674,7 +2636,7 @@ async function handleReactionCountInput(chatId: number, user: BotUser, countText
   const adInfo = JSON.parse(user.password || '{}');
   const price = adInfo.price || 600;
   const totalCost = count * price;
-  const userBalance = parseInt(user.hamsters || '0');
+  const userBalance = safeParseInt(user.hamsters);
 
   if (totalCost > userBalance) {
     await bot.sendMessage(chatId,
@@ -2725,7 +2687,7 @@ async function confirmReactionAd(chatId: number, user: BotUser) {
       return;
     }
 
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
     const totalCost = parseInt(adInfo.totalCost);
 
     if (totalCost > userBalance) {
@@ -3600,7 +3562,7 @@ async function handleRouletteBet(msg: any) {
     }
 
     // Check user balance
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
     if (userBalance < amount) {
       await bot.sendMessage(chatId, `У вас недостаточно хамяфков. Ваш баланс: ${userBalance} хамяфков.`, {
         reply_to_message_id: msg.message_id
@@ -6075,7 +6037,7 @@ async function showClanMenu(chatId: number, user: BotUser) {
 
 async function startClanCreation(chatId: number, user: BotUser) {
   try {
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
     const clanCost = 100000; // 100к хамяфков
 
     if (userBalance < clanCost) {
@@ -6132,7 +6094,7 @@ async function handleClanNameInput(chatId: number, user: BotUser, name: string) 
     }
 
     const clanCost = 100000;
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
 
     if (userBalance < clanCost) {
       await bot.sendMessage(chatId, 'Недостаточно средств для создания клана.');
@@ -6809,7 +6771,7 @@ async function handleTreasuryInput(chatId: number, user: BotUser, amountText: st
       return;
     }
 
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
     if (userBalance < amount) {
       await bot.sendMessage(chatId, 
         `Недостаточно средств!\n\n` +
@@ -6887,7 +6849,7 @@ async function handlePersonalArmyInput(chatId: number, user: BotUser, amountText
     }
 
     const totalCost = armyAmount * 10; // 10 хамяфков за 1 хамяка армии
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
 
     if (userBalance < totalCost) {
       await bot.sendMessage(chatId, 
@@ -6942,7 +6904,7 @@ async function handleArmyHamstersInput(chatId: number, user: BotUser, amountText
     }
 
     const totalCost = armyAmount * 10; // 1 хамяк армии = 10 хамяфков
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
 
     if (userBalance < totalCost) {
       await bot.sendMessage(chatId, 
@@ -7938,7 +7900,7 @@ async function handleAdSubscribersInput(chatId: number, user: BotUser, text: str
   const adInfo = JSON.parse(user.password || '{}');
   const price = adInfo.price || 600;
   const totalAmount = subscribers * price;
-  const userBalance = parseInt(user.hamsters || '0');
+  const userBalance = safeParseInt(user.hamsters);
 
   if (totalAmount > userBalance) {
     await bot.sendMessage(chatId, 
@@ -7992,7 +7954,7 @@ async function handlePostViewsInput(chatId: number, user: BotUser, text: string)
   const adInfo = JSON.parse(user.password || '{}');
   const price = adInfo.price || 100;
   const totalAmount = views * price;
-  const userBalance = parseInt(user.hamsters || '0');
+  const userBalance = safeParseInt(user.hamsters);
 
   if (totalAmount > userBalance) {
     await bot.sendMessage(chatId, 
@@ -8058,7 +8020,7 @@ async function confirmAdCreation(chatId: number, user: BotUser) {
       return;
     }
 
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
     const totalAmount = parseInt(adInfo.totalAmount);
 
     if (totalAmount > userBalance) {
@@ -8125,7 +8087,7 @@ async function confirmPostViewAd(chatId: number, user: BotUser) {
       return;
     }
 
-    const userBalance = parseInt(user.hamsters || '0');
+    const userBalance = safeParseInt(user.hamsters);
     const totalAmount = parseInt(adInfo.totalAmount);
 
     if (totalAmount > userBalance) {

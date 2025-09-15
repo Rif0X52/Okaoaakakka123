@@ -9,6 +9,19 @@ function log(message: string) {
   console.log(`[${new Date().toISOString()}] ${message}`);
 }
 
+// Safe number parsing to handle scientific notation and invalid values
+function safeParseInt(value: string | null | undefined, defaultValue: number = 0): number {
+  if (!value) return defaultValue;
+  
+  // Handle scientific notation by using parseFloat first, then Math.floor
+  const floatValue = parseFloat(value);
+  if (isNaN(floatValue) || !isFinite(floatValue)) {
+    return defaultValue;
+  }
+  
+  return Math.floor(floatValue);
+}
+
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
@@ -421,7 +434,7 @@ export class FileStorage implements IStorage {
       const user = await this.getBotUser(userId);
       if (!user) return null;
 
-      const currentHamsters = parseInt(user.hamsters || '0');
+      const currentHamsters = safeParseInt(user.hamsters);
       const newAmount = currentHamsters + amount;
 
       const updatedUser = await this.updateBotUser(userId, { hamsters: newAmount.toString() });
@@ -440,7 +453,7 @@ export class FileStorage implements IStorage {
   async addUserArmyHamsters(userId: string, amount: number): Promise<void> {
     const user = await this.getBotUser(userId);
     if (user) {
-      const currentAmount = parseInt(user.armyHamsters || '0');
+      const currentAmount = safeParseInt(user.armyHamsters);
       const newAmount = Math.max(0, currentAmount + amount);
       await this.updateBotUser(userId, { armyHamsters: newAmount.toString() });
     }
@@ -503,7 +516,7 @@ export class FileStorage implements IStorage {
   }
 
   async getActiveAdTasks(): Promise<AdTask[]> {
-    return this.adTasks.filter(task => task.isActive && parseInt(task.remainingAmount) > 0);
+    return this.adTasks.filter(task => task.isActive && safeParseInt(task.remainingAmount) > 0);
   }
 
   async getAdTask(id: string): Promise<AdTask | null> {
@@ -876,8 +889,8 @@ export class FileStorage implements IStorage {
 
   async getPendingReactionTasks(excludeUserId?: string): Promise<any[]> {
     const reactionTasks = this.adTasks.filter(task => {
-      const remainingReactions = parseInt(task.subscribersNeeded || '0') - parseInt(task.subscribersGot || '0');
-      const hasRemainingBudget = parseInt(task.remainingAmount || '0') > 0;
+      const remainingReactions = safeParseInt(task.subscribersNeeded) - safeParseInt(task.subscribersGot);
+      const hasRemainingBudget = safeParseInt(task.remainingAmount) > 0;
 
       return task.type === 'reaction' && 
         task.isActive && 
@@ -1162,7 +1175,7 @@ export class FileStorage implements IStorage {
   async addToTreasury(clanId: string, amount: number): Promise<any | null> {
     const clan = await this.getClan(clanId);
     if (clan) {
-      const currentTreasury = parseInt(clan.treasury || '0');
+      const currentTreasury = safeParseInt(clan.treasury);
       const newTreasury = currentTreasury + amount;
       return this.updateClan(clanId, { treasury: newTreasury.toString() });
     }
@@ -1175,7 +1188,7 @@ export class FileStorage implements IStorage {
 
   async getClansByArmyHamsters(): Promise<any[]> {
     // Implement clan sorting by army hamsters
-    return this.clans?.sort((a, b) => parseInt(b.armyHamsters || '0') - parseInt(a.armyHamsters || '0')) || [];
+    return this.clans?.sort((a, b) => safeParseInt(b.armyHamsters) - safeParseInt(a.armyHamsters)) || [];
   }
 
   // Clan join request methods
