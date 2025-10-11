@@ -1,5 +1,4 @@
-import { pgTable, text, boolean, varchar } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { pgTable, text, boolean, varchar, sql, timestamp, integer } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -133,12 +132,27 @@ export const clanMemberships = pgTable("clan_memberships", {
 });
 
 export const clanBonuses = pgTable("clan_bonuses", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  clanId: text("clan_id").notNull(),
+  id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+  clanId: text("clan_id").notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  userId: text("user_id").notNull().references(() => botUsers.id, { onDelete: 'cascade' }),
   amount: text("amount").notNull(),
-  reason: text("reason").notNull(),
-  grantedBy: text("granted_by").notNull(),
-  createdAt: text("created_at").notNull().default(sql`now()`),
+  claimedAt: timestamp("claimed_at").defaultNow()
+});
+
+export const territories = pgTable("territories", {
+  id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+  userId: text("user_id").notNull().references(() => botUsers.id, { onDelete: 'cascade' }),
+  x: integer("x").notNull(),
+  y: integer("y").notNull(),
+  createdAt: timestamp("created_at").defaultNow()
+});
+
+export const warSessions = pgTable("war_sessions", {
+  id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+  userId: text("user_id").notNull().references(() => botUsers.id, { onDelete: 'cascade' }),
+  currentX: integer("current_x").notNull().default(0),
+  currentY: integer("current_y").notNull().default(0),
+  lastActivity: timestamp("last_activity").defaultNow()
 });
 
 export const clanJoinRequests = pgTable("clan_join_requests", {
@@ -295,3 +309,9 @@ export type CustomRole = typeof customRoles.$inferSelect;
 export type InsertCustomRole = z.infer<typeof insertCustomRoleSchema>;
 export type RoleAssignment = typeof roleAssignments.$inferSelect;
 export type InsertRoleAssignment = z.infer<typeof insertRoleAssignmentSchema>;
+
+export type Territory = typeof territories.$inferSelect;
+export type NewTerritory = typeof territories.$inferInsert;
+
+export type WarSession = typeof warSessions.$inferSelect;
+export type NewWarSession = typeof warSessions.$inferInsert;

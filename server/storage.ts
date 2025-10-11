@@ -3,6 +3,9 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
 import { notifyAdminTaskCreated, notifyAdminClanCreated, notifyAdminClanDeleted } from "./notifications";
+import { territories, warSessions } from "@shared/schema";
+import { eq, and, desc, or, isNull, lt, gte, lte, isNotNull } from "drizzle-orm";
+
 
 // Simple log function
 function log(message: string) {
@@ -169,6 +172,16 @@ export interface IStorage {
   getRoleAssignments(roleId: string): Promise<any[]>;
   hasRole(chatId: string, userId: string, roleName: string): Promise<boolean>;
   getUserPermissions(chatId: string, userId: string): Promise<string[]>;
+
+  // Territory methods
+  createTerritory(territory: any): Promise<any>; // Assuming NewTerritory is an alias for any here
+  getUserTerritory(userId: string): Promise<any | null>; // Assuming Territory is an alias for any here
+  getTerritoriesInArea(minX: number, maxX: number, minY: number, maxY: number): Promise<any[]>; // Assuming Territory[] is an alias for any[] here
+
+  // War session methods
+  getWarSession(userId: string): Promise<any | null>; // Assuming WarSession is an alias for any here
+  createWarSession(session: any): Promise<any>; // Assuming NewWarSession is an alias for any here
+  updateWarSession(userId: string, x: number, y: number): Promise<void>;
 }
 
 export class FileStorage implements IStorage {
@@ -182,6 +195,8 @@ export class FileStorage implements IStorage {
   private chatsFile: string;
   private webMessagesFile: string;
   private reactionSubmissionsFile: string;
+  private territoriesFile: string; // File for territories
+  private warSessionsFile: string; // File for war sessions
 
   private users: User[] = [];
   private botUsers: BotUser[] = [];
@@ -205,6 +220,11 @@ export class FileStorage implements IStorage {
   customRoles: any[] = [];
   roleAssignments: any[] = [];
 
+  // Initialize territory and war session arrays
+  territories: any[] = [];
+  warSessions: any[] = [];
+
+
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
     this.usersFile = join(this.dataDir, 'users.json');
@@ -216,6 +236,8 @@ export class FileStorage implements IStorage {
     this.chatsFile = join(this.dataDir, 'chats.json');
     this.webMessagesFile = join(this.dataDir, 'web_messages.json');
     this.reactionSubmissionsFile = join(this.dataDir, 'reaction_submissions.json');
+    this.territoriesFile = join(this.dataDir, 'territories.json'); // Path for territories file
+    this.warSessionsFile = join(this.dataDir, 'war_sessions.json'); // Path for war sessions file
     this.ensureDataDirectory();
     this.initializeData(); // Initialize and load data from files
   }
@@ -245,6 +267,8 @@ export class FileStorage implements IStorage {
     this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
     this.customRoles = await this.readJsonFile<any[]>(join(this.dataDir, 'custom_roles.json'), []);
     this.roleAssignments = await this.readJsonFile<any[]>(join(this.dataDir, 'role_assignments.json'), []);
+    this.territories = await this.readJsonFile<any[]>(this.territoriesFile, []); // Load territories
+    this.warSessions = await this.readJsonFile<any[]>(this.warSessionsFile, []); // Load war sessions
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -1457,9 +1481,10 @@ export class FileStorage implements IStorage {
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
   }
 
-  async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
-    return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
-  }
+  // Removed duplicate getCustomRoleByName
+  // async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
+  //   return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
+  // }
 
   async updateCustomRole(roleId: string, updates: any): Promise<any | null> {
     const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
@@ -1562,6 +1587,59 @@ export class FileStorage implements IStorage {
     return Array.from(allPermissions);
   }
 
+  // Territory methods
+  async createTerritory(territory: any): Promise<any> {
+    const id = randomUUID();
+    const newTerritory = {
+      ...territory,
+      id,
+      createdAt: territory.createdAt || new Date().toISOString()
+    };
+    this.territories.push(newTerritory);
+    await this.writeJsonFile(this.territoriesFile, this.territories);
+    return newTerritory;
+  }
+
+  async getUserTerritory(userId: string): Promise<any | null> {
+    return this.territories.find(t => t.userId === userId) || null;
+  }
+
+  async getTerritoriesInArea(minX: number, maxX: number, minY: number, maxY: number): Promise<any[]> {
+    return this.territories.filter(t =>
+      t.x >= minX && t.x <= maxX && t.y >= minY && t.y <= maxY
+    );
+  }
+
+  // War session methods
+  async getWarSession(userId: string): Promise<any | null> {
+    return this.warSessions.find(s => s.userId === userId) || null;
+  }
+
+  async createWarSession(session: any): Promise<any> {
+    const id = randomUUID();
+    const newSession = {
+      ...session,
+      id,
+      createdAt: session.createdAt || new Date().toISOString()
+    };
+    this.warSessions.push(newSession);
+    await this.writeJsonFile(this.warSessionsFile, this.warSessions);
+    return newSession;
+  }
+
+  async updateWarSession(userId: string, x: number, y: number): Promise<void> {
+    const sessionIndex = this.warSessions.findIndex(s => s.userId === userId);
+    if (sessionIndex !== -1) {
+      this.warSessions[sessionIndex] = {
+        ...this.warSessions[sessionIndex],
+        currentX: x,
+        currentY: y,
+        lastActivity: new Date().toISOString()
+      };
+      await this.writeJsonFile(this.warSessionsFile, this.warSessions);
+    }
+  }
+
   // This method was updated to initialize armyHamsters field for existing clans and users.
   async initializeData() {
     try {
@@ -1620,6 +1698,8 @@ export class FileStorage implements IStorage {
     await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
     await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    await this.writeJsonFile(this.territoriesFile, this.territories); // Save territories
+    await this.writeJsonFile(this.warSessionsFile, this.warSessions); // Save war sessions
     // Add other files if necessary
   }
 }

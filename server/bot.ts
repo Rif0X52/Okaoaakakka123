@@ -593,6 +593,11 @@ export function setupBot() {
           return;
         }
 
+        if (text === 'Война' && user.isRegistered) {
+          await showWarMenu(Number(chatId), user);
+          return;
+        }
+
         // Handle registration/editing states (only in private chats)
         if (user.registrationStep === 'awaiting_nickname') {
           await handleNicknameInput(Number(chatId), user, text);
@@ -936,6 +941,24 @@ export function setupBot() {
         case 'buy_army_hamsters':
           await startBuyArmyHamsters(chatId, user);
           break;
+        case 'create_territory':
+          await createUserTerritory(chatId, user);
+          break;
+        case 'war_move_up':
+          await handleWarMove(chatId, user, 'up');
+          break;
+        case 'war_move_down':
+          await handleWarMove(chatId, user, 'down');
+          break;
+        case 'war_move_left':
+          await handleWarMove(chatId, user, 'left');
+          break;
+        case 'war_move_right':
+          await handleWarMove(chatId, user, 'right');
+          break;
+        case 'war_refresh':
+          await showWarMap(chatId, user);
+          break;
         default:
           // Handle account switching
           if (data.startsWith('switch_to_')) {
@@ -1254,7 +1277,7 @@ async function showMainMenu(chatId: number, nickname: string) {
     keyboard: [
       [{ text: 'Клан' }],
       [{ text: 'Зарабатывать' }, { text: 'Рекламировать' }],
-      [{ text: 'Профиль' }]
+      [{ text: 'Война' }, { text: 'Профиль' }]
     ],
     resize_keyboard: true,
     one_time_keyboard: false
@@ -3492,6 +3515,238 @@ async function handleHamstersTransfer(msg: any) {
       {
         reply_to_message_id: msg.message_id
       }
+
+
+// Война - система территорий
+async function showWarMenu(chatId: number, user: BotUser) {
+  try {
+    const territory = await storage.getUserTerritory(user.id);
+
+    if (!territory) {
+      // Первый раз - предлагаем создать территорию
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: 'Создать территорию', callback_data: 'create_territory' }],
+          [{ text: 'Назад в главное меню', callback_data: 'back_to_main' }]
+        ]
+      };
+
+      await bot.sendMessage(chatId, 
+        `🗺️ Война - Территории\n\n` +
+        `У вас еще нет территории!\n\n` +
+        `Создайте свою территорию и начните завоевание карты.`,
+        { reply_markup: keyboard }
+      );
+      return;
+    }
+
+    // Показываем карту
+    await showWarMap(chatId, user);
+  } catch (error) {
+    log(`Error showing war menu: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при загрузке карты.');
+  }
+}
+
+async function createUserTerritory(chatId: number, user: BotUser) {
+  try {
+    // Проверяем, нет ли уже территории
+    const existingTerritory = await storage.getUserTerritory(user.id);
+    if (existingTerritory) {
+      await bot.sendMessage(chatId, 'У вас уже есть территория!');
+      await showWarMap(chatId, user);
+      return;
+    }
+
+    // Создаем территорию в случайной позиции
+    const x = Math.floor(Math.random() * 20) - 10; // от -10 до 10
+    const y = Math.floor(Math.random() * 20) - 10;
+
+    await storage.createTerritory({
+      userId: user.id,
+      x: x,
+      y: y
+    });
+
+    // Создаем сессию войны
+    await storage.createWarSession({
+      userId: user.id,
+      currentX: x,
+      currentY: y
+    });
+
+    await bot.sendMessage(chatId, 
+      `✅ Территория создана!\n\n` +
+      `📍 Координаты: (${x}, ${y})\n\n` +
+      `Теперь вы можете видеть карту и других игроков.`
+    );
+
+    // Показываем карту
+    setTimeout(() => showWarMap(chatId, user), 1000);
+  } catch (error) {
+    log(`Error creating territory: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при создании территории.');
+  }
+}
+
+async function showWarMap(chatId: number, user: BotUser) {
+  try {
+    let session = await storage.getWarSession(user.id);
+    
+    if (!session) {
+      const territory = await storage.getUserTerritory(user.id);
+      if (!territory) {
+        await showWarMenu(chatId, user);
+        return;
+      }
+
+      session = await storage.createWarSession({
+        userId: user.id,
+        currentX: territory.x,
+        currentY: territory.y
+      });
+    }
+
+    const viewX = session.currentX;
+    const viewY = session.currentY;
+
+    // Генерируем карту 5x5 с центром в текущей позиции
+    const mapSize = 5;
+    const halfSize = Math.floor(mapSize / 2);
+
+    // Получаем территории в видимой области
+    const territories = await storage.getTerritoriesInArea(
+      viewX - halfSize,
+      viewX + halfSize,
+      viewY - halfSize,
+      viewY + halfSize
+    );
+
+    // Создаем карту
+    let mapText = `🗺️ КАРТА ВОЙНЫ\n\n`;
+    mapText += `📍 Ваша позиция: (${viewX}, ${viewY})\n\n`;
+
+    // Информация о вашей армии
+    const userArmySize = parseInt(user.armyHamsters || '0');
+    mapText += `⚔️ Ваша армия: ${userArmySize} хамяков\n`;
+
+    const userClan = await storage.getUserClan(user.id);
+    if (userClan) {
+      mapText += `🏰 Клан: ${userClan.name}\n`;
+      mapText += `🛡️ Армия клана: ${userClan.armyHamsters || '0'} хамяков\n`;
+    }
+
+    mapText += `\n━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+    // Строим карту
+    for (let y = viewY + halfSize; y >= viewY - halfSize; y--) {
+      let row = '';
+      for (let x = viewX - halfSize; x <= viewX + halfSize; x++) {
+        // Ищем территорию на этой клетке
+        const territory = territories.find(t => t.x === x && t.y === y);
+        
+        if (territory) {
+          if (territory.userId === user.id) {
+            row += '🟢'; // Ваша территория
+          } else {
+            row += '🔴'; // Чужая территория
+          }
+        } else if (x === viewX && y === viewY) {
+          row += '📍'; // Текущая позиция
+        } else {
+          row += '⬜'; // Пустая клетка
+        }
+      }
+      mapText += row + '\n';
+    }
+
+    mapText += `\n━━━━━━━━━━━━━━━━━━━━\n`;
+
+    // Показываем информацию о территориях в видимой области
+    if (territories.length > 0) {
+      mapText += `\nТерритории рядом:\n\n`;
+      
+      for (const territory of territories) {
+        const territoryUser = await storage.getBotUser(territory.userId);
+        if (!territoryUser) continue;
+
+        if (territory.userId === user.id) {
+          mapText += `🟢 Ваша территория\n`;
+          mapText += `   (${territory.x}, ${territory.y})\n`;
+        } else {
+          mapText += `🔴 ${territoryUser.nickname}\n`;
+          mapText += `   (${territory.x}, ${territory.y})\n`;
+          
+          const enemyArmySize = parseInt(territoryUser.armyHamsters || '0');
+          mapText += `   ⚔️ Армия: ${enemyArmySize} хамяков\n`;
+
+          const enemyClan = await storage.getUserClan(territoryUser.id);
+          if (enemyClan) {
+            mapText += `   🏰 ${enemyClan.name}\n`;
+          }
+        }
+        mapText += `\n`;
+      }
+    }
+
+    // Кнопки навигации
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '⬆️', callback_data: 'war_move_up' }],
+        [
+          { text: '⬅️', callback_data: 'war_move_left' },
+          { text: '🔄', callback_data: 'war_refresh' },
+          { text: '➡️', callback_data: 'war_move_right' }
+        ],
+        [{ text: '⬇️', callback_data: 'war_move_down' }],
+        [{ text: 'Назад в главное меню', callback_data: 'back_to_main' }]
+      ]
+    };
+
+    await bot.sendMessage(chatId, mapText, { reply_markup: keyboard });
+  } catch (error) {
+    log(`Error showing war map: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при показе карты.');
+  }
+}
+
+async function handleWarMove(chatId: number, user: BotUser, direction: string) {
+  try {
+    const session = await storage.getWarSession(user.id);
+    if (!session) {
+      await showWarMenu(chatId, user);
+      return;
+    }
+
+    let newX = session.currentX;
+    let newY = session.currentY;
+
+    switch (direction) {
+      case 'up':
+        newY += 1;
+        break;
+      case 'down':
+        newY -= 1;
+        break;
+      case 'left':
+        newX -= 1;
+        break;
+      case 'right':
+        newX += 1;
+        break;
+    }
+
+    // Обновляем позицию
+    await storage.updateWarSession(user.id, newX, newY);
+
+    // Показываем обновленную карту
+    await showWarMap(chatId, user);
+  } catch (error) {
+    log(`Error handling war move: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка при перемещении.');
+  }
+}
+
     );
 
     // Notify sender and receiver in private messages
