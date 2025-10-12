@@ -3518,6 +3518,28 @@ async function handleHamstersTransfer(msg: any) {
       }
     );
 
+    // Notify sender and receiver in private messages
+    try {
+      await bot.sendMessage(senderUser.telegramId,
+        `Вы передали ${amount} хамяфков пользователю ${receiverName}.\n` +
+        `Ваш новый баланс: ${newSenderBalance} хамяфков.`
+      );
+    } catch (error) {
+      // Ignore if can't send private message to sender
+    }
+
+    try {
+      await bot.sendMessage(receiverUser.telegramId,
+        `Вы получили ${amount} хамяфков от пользователя ${senderName}.\n` +
+        `Ваш новый баланс: ${newReceiverBalance} хамяфков.`
+      );
+    } catch (error) {
+      // Ignore if can't send private message to receiver
+    }
+
+    // Notify admin about transfer
+    await notifyAdminTransfer(senderUser, receiverUser, amount, newSenderBalance, newReceiverBalance);
+
     log(`Hamsters transfer: ${senderName} -> ${receiverName}, amount: ${amount}`);
   } catch (error: any) {
     log(`Error handling hamsters transfer: ${error}`);
