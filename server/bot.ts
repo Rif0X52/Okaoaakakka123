@@ -6,6 +6,7 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { notifyAdminError as notifyError, notifyAdminTaskCreated, notifyAdminUserRegistered, notifyAdminClanCreated, notifyAdminClanDeleted, notifyAdminPenalty } from './notifications';
+import { createCanvas } from 'canvas';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
@@ -3515,7 +3516,16 @@ async function handleHamstersTransfer(msg: any) {
       {
         reply_to_message_id: msg.message_id
       }
+    );
 
+    log(`Hamsters transfer: ${senderName} -> ${receiverName}, amount: ${amount}`);
+  } catch (error: any) {
+    log(`Error handling hamsters transfer: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при передаче хамяфков.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
 
 // Война - система территорий
 async function showWarMenu(chatId: number, user: BotUser) {
@@ -3610,9 +3620,12 @@ async function showWarMap(chatId: number, user: BotUser) {
     const viewX = session.currentX;
     const viewY = session.currentY;
 
-    // Генерируем карту 5x5 с центром в текущей позиции
-    const mapSize = 5;
+    // Размер карты
+    const mapSize = 11;
     const halfSize = Math.floor(mapSize / 2);
+    const cellSize = 60;
+    const canvasWidth = mapSize * cellSize;
+    const canvasHeight = mapSize * cellSize;
 
     // Получаем территории в видимой области
     const territories = await storage.getTerritoriesInArea(
@@ -3622,71 +3635,105 @@ async function showWarMap(chatId: number, user: BotUser) {
       viewY + halfSize
     );
 
-    // Создаем карту
-    let mapText = `🗺️ КАРТА ВОЙНЫ\n\n`;
-    mapText += `📍 Ваша позиция: (${viewX}, ${viewY})\n\n`;
+    // Создаем canvas
+    const canvas = createCanvas(canvasWidth, canvasHeight);
+    const ctx = canvas.getContext('2d');
 
-    // Информация о вашей армии
-    const userArmySize = parseInt(user.armyHamsters || '0');
-    mapText += `⚔️ Ваша армия: ${userArmySize} хамяков\n`;
+    // Фон
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-    const userClan = await storage.getUserClan(user.id);
-    if (userClan) {
-      mapText += `🏰 Клан: ${userClan.name}\n`;
-      mapText += `🛡️ Армия клана: ${userClan.armyHamsters || '0'} хамяков\n`;
-    }
-
-    mapText += `\n━━━━━━━━━━━━━━━━━━━━\n\n`;
-
-    // Строим карту
+    // Рисуем сетку и территории
     for (let y = viewY + halfSize; y >= viewY - halfSize; y--) {
-      let row = '';
       for (let x = viewX - halfSize; x <= viewX + halfSize; x++) {
-        // Ищем территорию на этой клетке
+        const canvasX = (x - (viewX - halfSize)) * cellSize;
+        const canvasY = ((viewY + halfSize) - y) * cellSize;
+
+        // Ищем территорию
         const territory = territories.find(t => t.x === x && t.y === y);
         
         if (territory) {
+          const territoryUser = await storage.getBotUser(territory.userId);
+          
           if (territory.userId === user.id) {
-            row += '🟢'; // Ваша территория
+            // Ваша территория - зеленая
+            ctx.fillStyle = '#22c55e';
+            ctx.fillRect(canvasX, canvasY, cellSize, cellSize);
+            
+            // Никнейм
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 12px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(user.nickname || 'Вы', canvasX + cellSize/2, canvasY + 20);
+            
+            // Армия
+            ctx.font = '10px Arial';
+            const army = parseInt(user.armyHamsters || '0');
+            ctx.fillText(`⚔️ ${army}`, canvasX + cellSize/2, canvasY + 40);
+            
+            // Клан если есть
+            const userClan = await storage.getUserClan(user.id);
+            if (userClan) {
+              ctx.font = '9px Arial';
+              ctx.fillText(userClan.name, canvasX + cellSize/2, canvasY + 55);
+            }
           } else {
-            row += '🔴'; // Чужая территория
+            // Чужая территория - красная
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(canvasX, canvasY, cellSize, cellSize);
+            
+            if (territoryUser) {
+              // Никнейм
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 11px Arial';
+              ctx.textAlign = 'center';
+              ctx.fillText(territoryUser.nickname || 'Враг', canvasX + cellSize/2, canvasY + 20);
+              
+              // Армия
+              ctx.font = '9px Arial';
+              const army = parseInt(territoryUser.armyHamsters || '0');
+              ctx.fillText(`⚔️ ${army}`, canvasX + cellSize/2, canvasY + 35);
+              
+              // Клан если есть
+              const enemyClan = await storage.getUserClan(territoryUser.id);
+              if (enemyClan) {
+                ctx.font = '8px Arial';
+                ctx.fillText(enemyClan.name, canvasX + cellSize/2, canvasY + 50);
+              }
+            }
           }
         } else if (x === viewX && y === viewY) {
-          row += '📍'; // Текущая позиция
+          // Текущая позиция - синяя рамка
+          ctx.strokeStyle = '#3b82f6';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(canvasX, canvasY, cellSize, cellSize);
         } else {
-          row += '⬜'; // Пустая клетка
+          // Пустая клетка
+          ctx.fillStyle = '#374151';
+          ctx.fillRect(canvasX, canvasY, cellSize, cellSize);
         }
+
+        // Сетка
+        ctx.strokeStyle = '#4b5563';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(canvasX, canvasY, cellSize, cellSize);
       }
-      mapText += row + '\n';
     }
 
-    mapText += `\n━━━━━━━━━━━━━━━━━━━━\n`;
-
-    // Показываем информацию о территориях в видимой области
-    if (territories.length > 0) {
-      mapText += `\nТерритории рядом:\n\n`;
-      
-      for (const territory of territories) {
-        const territoryUser = await storage.getBotUser(territory.userId);
-        if (!territoryUser) continue;
-
-        if (territory.userId === user.id) {
-          mapText += `🟢 Ваша территория\n`;
-          mapText += `   (${territory.x}, ${territory.y})\n`;
-        } else {
-          mapText += `🔴 ${territoryUser.nickname}\n`;
-          mapText += `   (${territory.x}, ${territory.y})\n`;
-          
-          const enemyArmySize = parseInt(territoryUser.armyHamsters || '0');
-          mapText += `   ⚔️ Армия: ${enemyArmySize} хамяков\n`;
-
-          const enemyClan = await storage.getUserClan(territoryUser.id);
-          if (enemyClan) {
-            mapText += `   🏰 ${enemyClan.name}\n`;
-          }
-        }
-        mapText += `\n`;
-      }
+    // Сохраняем изображение
+    const buffer = canvas.toBuffer('image/png');
+    
+    // Текст с информацией
+    const userArmySize = parseInt(user.armyHamsters || '0');
+    const userClan = await storage.getUserClan(user.id);
+    
+    let caption = `🗺️ КАРТА ВОЙНЫ\n\n`;
+    caption += `📍 Позиция: (${viewX}, ${viewY})\n`;
+    caption += `⚔️ Ваша армия: ${userArmySize} хамяков\n`;
+    
+    if (userClan) {
+      caption += `🏰 Клан: ${userClan.name}\n`;
+      caption += `🛡️ Армия клана: ${userClan.armyHamsters || '0'}\n`;
     }
 
     // Кнопки навигации
@@ -3703,7 +3750,10 @@ async function showWarMap(chatId: number, user: BotUser) {
       ]
     };
 
-    await bot.sendMessage(chatId, mapText, { reply_markup: keyboard });
+    await bot.sendPhoto(chatId, buffer, {
+      caption: caption,
+      reply_markup: keyboard
+    });
   } catch (error) {
     log(`Error showing war map: ${error}`);
     await bot.sendMessage(chatId, 'Произошла ошибка при показе карты.');
