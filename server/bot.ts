@@ -3536,15 +3536,25 @@ async function showWarMenu(chatId: number, user: BotUser) {
   await bot.sendMessage(chatId, 'Система войны временно недоступна. Скоро будет обновлена!');
 }
 
-    // Notify sender and receiver in private messages
-    try {
-      await bot.sendMessage(senderUser.telegramId,
-        `Вы передали ${amount} хамяфков пользователю ${receiverName}.\n` +
-        `Ваш новый баланс: ${newSenderBalance} хамяфков.`
-      );
-    } catch (error) {
-      // Ignore if can't send private message to sender
-    }
+// Notify admin about hamsters transfer
+async function notifyAdminTransfer(sender: BotUser, receiver: BotUser, amount: number, senderBalance: number, receiverBalance: number) {
+  try {
+    const adminMessage = `Передача хамяфков!
+
+От: ${sender.nickname} (${sender.telegramId})
+Кому: ${receiver.nickname} (${receiver.telegramId})
+Сумма: ${amount} хамяфков
+
+Баланс отправителя: ${senderBalance} хамяфков
+Баланс получателя: ${receiverBalance} хамяфков
+Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await notifyAllAdmins(adminMessage);
+    log(`Admin notification sent for transfer: ${sender.nickname} -> ${receiver.nickname}`);
+  } catch (error) {
+    log(`Error sending admin transfer notification: ${error}`);
+  }
+}
 
     try {
       await bot.sendMessage(receiverUser.telegramId,
