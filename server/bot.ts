@@ -3797,8 +3797,6 @@ async function handleWarMove(chatId: number, user: BotUser, direction: string) {
   }
 }
 
-    );
-
     // Notify sender and receiver in private messages
     try {
       await bot.sendMessage(senderUser.telegramId,
