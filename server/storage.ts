@@ -267,8 +267,7 @@ export class FileStorage implements IStorage {
     this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
     this.customRoles = await this.readJsonFile<any[]>(join(this.dataDir, 'custom_roles.json'), []);
     this.roleAssignments = await this.readJsonFile<any[]>(join(this.dataDir, 'role_assignments.json'), []);
-    this.territories = await this.readJsonFile<any[]>(this.territoriesFile, []); // Load territories
-    this.warSessions = await this.readJsonFile<any[]>(this.warSessionsFile, []); // Load war sessions
+    
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -1587,58 +1586,7 @@ export class FileStorage implements IStorage {
     return Array.from(allPermissions);
   }
 
-  // Territory methods
-  async createTerritory(territory: any): Promise<any> {
-    const id = randomUUID();
-    const newTerritory = {
-      ...territory,
-      id,
-      createdAt: territory.createdAt || new Date().toISOString()
-    };
-    this.territories.push(newTerritory);
-    await this.writeJsonFile(this.territoriesFile, this.territories);
-    return newTerritory;
-  }
-
-  async getUserTerritory(userId: string): Promise<any | null> {
-    return this.territories.find(t => t.userId === userId) || null;
-  }
-
-  async getTerritoriesInArea(minX: number, maxX: number, minY: number, maxY: number): Promise<any[]> {
-    return this.territories.filter(t =>
-      t.x >= minX && t.x <= maxX && t.y >= minY && t.y <= maxY
-    );
-  }
-
-  // War session methods
-  async getWarSession(userId: string): Promise<any | null> {
-    return this.warSessions.find(s => s.userId === userId) || null;
-  }
-
-  async createWarSession(session: any): Promise<any> {
-    const id = randomUUID();
-    const newSession = {
-      ...session,
-      id,
-      createdAt: session.createdAt || new Date().toISOString()
-    };
-    this.warSessions.push(newSession);
-    await this.writeJsonFile(this.warSessionsFile, this.warSessions);
-    return newSession;
-  }
-
-  async updateWarSession(userId: string, x: number, y: number): Promise<void> {
-    const sessionIndex = this.warSessions.findIndex(s => s.userId === userId);
-    if (sessionIndex !== -1) {
-      this.warSessions[sessionIndex] = {
-        ...this.warSessions[sessionIndex],
-        currentX: x,
-        currentY: y,
-        lastActivity: new Date().toISOString()
-      };
-      await this.writeJsonFile(this.warSessionsFile, this.warSessions);
-    }
-  }
+  
 
   // This method was updated to initialize armyHamsters field for existing clans and users.
   async initializeData() {
@@ -1698,7 +1646,6 @@ export class FileStorage implements IStorage {
     await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
     await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
-    await this.writeJsonFile(this.territoriesFile, this.territories); // Save territories
     await this.writeJsonFile(this.warSessionsFile, this.warSessions); // Save war sessions
     // Add other files if necessary
   }
