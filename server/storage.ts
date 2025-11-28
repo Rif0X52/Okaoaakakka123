@@ -3,9 +3,6 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import { join } from "path";
 import { notifyAdminTaskCreated, notifyAdminClanCreated, notifyAdminClanDeleted } from "./notifications";
-import { territories, warSessions } from "@shared/schema";
-import { eq, and, desc, or, isNull, lt, gte, lte, isNotNull } from "drizzle-orm";
-
 
 // Simple log function
 function log(message: string) {
@@ -15,13 +12,13 @@ function log(message: string) {
 // Safe number parsing to handle scientific notation and invalid values
 function safeParseInt(value: string | null | undefined, defaultValue: number = 0): number {
   if (!value) return defaultValue;
-
+  
   // Handle scientific notation by using parseFloat first, then Math.floor
   const floatValue = parseFloat(value);
   if (isNaN(floatValue) || !isFinite(floatValue)) {
     return defaultValue;
   }
-
+  
   return Math.floor(floatValue);
 }
 
@@ -49,7 +46,6 @@ export interface IStorage {
   createAdTask(task: InsertAdTask): Promise<AdTask>;
   getAdTasks(): Promise<AdTask[]>;
   getActiveAdTasks(): Promise<AdTask[]>;
-  getAllAdTasks(): Promise<AdTask[]>;
   getAdTask(id: string): Promise<AdTask | null>;
   updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null>;
   deleteAdTask(id: string): Promise<boolean>;
@@ -172,16 +168,6 @@ export interface IStorage {
   getRoleAssignments(roleId: string): Promise<any[]>;
   hasRole(chatId: string, userId: string, roleName: string): Promise<boolean>;
   getUserPermissions(chatId: string, userId: string): Promise<string[]>;
-
-  // Territory methods
-  createTerritory(territory: any): Promise<any>; // Assuming NewTerritory is an alias for any here
-  getUserTerritory(userId: string): Promise<any | null>; // Assuming Territory is an alias for any here
-  getTerritoriesInArea(minX: number, maxX: number, minY: number, maxY: number): Promise<any[]>; // Assuming Territory[] is an alias for any[] here
-
-  // War session methods
-  getWarSession(userId: string): Promise<any | null>; // Assuming WarSession is an alias for any here
-  createWarSession(session: any): Promise<any>; // Assuming NewWarSession is an alias for any here
-  updateWarSession(userId: string, x: number, y: number): Promise<void>;
 }
 
 export class FileStorage implements IStorage {
@@ -195,8 +181,6 @@ export class FileStorage implements IStorage {
   private chatsFile: string;
   private webMessagesFile: string;
   private reactionSubmissionsFile: string;
-  private territoriesFile: string; // File for territories
-  private warSessionsFile: string; // File for war sessions
 
   private users: User[] = [];
   private botUsers: BotUser[] = [];
@@ -220,11 +204,6 @@ export class FileStorage implements IStorage {
   customRoles: any[] = [];
   roleAssignments: any[] = [];
 
-  // Initialize territory and war session arrays
-  territories: any[] = [];
-  warSessions: any[] = [];
-
-
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
     this.usersFile = join(this.dataDir, 'users.json');
@@ -236,8 +215,6 @@ export class FileStorage implements IStorage {
     this.chatsFile = join(this.dataDir, 'chats.json');
     this.webMessagesFile = join(this.dataDir, 'web_messages.json');
     this.reactionSubmissionsFile = join(this.dataDir, 'reaction_submissions.json');
-    this.territoriesFile = join(this.dataDir, 'territories.json'); // Path for territories file
-    this.warSessionsFile = join(this.dataDir, 'war_sessions.json'); // Path for war sessions file
     this.ensureDataDirectory();
     this.initializeData(); // Initialize and load data from files
   }
@@ -267,7 +244,6 @@ export class FileStorage implements IStorage {
     this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
     this.customRoles = await this.readJsonFile<any[]>(join(this.dataDir, 'custom_roles.json'), []);
     this.roleAssignments = await this.readJsonFile<any[]>(join(this.dataDir, 'role_assignments.json'), []);
-    
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -309,12 +285,6 @@ export class FileStorage implements IStorage {
   async getAdTasks(): Promise<AdTask[]> {
     return this.adTasks;
   }
-
-  // Get all ad tasks (including inactive)
-  async getAllAdTasks(): Promise<AdTask[]> {
-    return this.adTasks;
-  }
-
 
   private async saveAdTasks(adTasks: AdTask[]): Promise<void> {
     this.adTasks = adTasks;
@@ -1480,10 +1450,9 @@ export class FileStorage implements IStorage {
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
   }
 
-  // Removed duplicate getCustomRoleByName
-  // async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
-  //   return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
-  // }
+  async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
+    return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
+  }
 
   async updateCustomRole(roleId: string, updates: any): Promise<any | null> {
     const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
@@ -1586,8 +1555,6 @@ export class FileStorage implements IStorage {
     return Array.from(allPermissions);
   }
 
-  
-
   // This method was updated to initialize armyHamsters field for existing clans and users.
   async initializeData() {
     try {
@@ -1646,7 +1613,6 @@ export class FileStorage implements IStorage {
     await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
     await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
     await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
-    await this.writeJsonFile(this.warSessionsFile, this.warSessions); // Save war sessions
     // Add other files if necessary
   }
 }
