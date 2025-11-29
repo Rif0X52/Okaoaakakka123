@@ -1,9 +1,8 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-import { setupBot } from "./bot";
+import { setupBot, startDuplicatedBotInstance } from "./bot";
 import { storage } from "./storage";
-import TelegramBot from 'node-telegram-bot-api';
 
 const app = express();
 app.use(express.json());
@@ -52,18 +51,7 @@ async function setupDuplicatedBots() {
     log(`Found ${duplicatedBots.length} duplicated bot(s)`);
 
     for (const botData of duplicatedBots) {
-      try {
-        const duplicatedBot = new TelegramBot(botData.token, { polling: true });
-
-        // Forward all updates to main bot handler by importing and calling setupBot with the duplicated bot
-        log(`Duplicated bot @${botData.botUsername} started successfully`);
-
-        // Note: The bot will use the same handlers as the main bot
-        // All data is shared through the storage system
-
-      } catch (error) {
-        log(`Failed to start duplicated bot @${botData.botUsername}: ${error}`);
-      }
+      await startDuplicatedBotInstance(botData.token, botData.botUsername);
     }
   } catch (error) {
     log(`Error setting up duplicated bots: ${error}`);

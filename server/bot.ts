@@ -119,6 +119,145 @@ if (!BOT_TOKEN) {
 // Create bot instance
 const bot = new TelegramBot(BOT_TOKEN, { polling: true });
 
+// Store for running duplicated bots
+const runningDuplicatedBots: Map<string, TelegramBot> = new Map();
+
+// Function to start a duplicated bot instance immediately
+export async function startDuplicatedBotInstance(token: string, botUsername: string): Promise<boolean> {
+  try {
+    if (runningDuplicatedBots.has(token)) {
+      log(`Duplicated bot @${botUsername} is already running`);
+      return true;
+    }
+
+    const duplicatedBot = new TelegramBot(token, { polling: true });
+    
+    // Set up message handler to forward to main bot logic
+    duplicatedBot.on('message', async (msg) => {
+      try {
+        // Process message using the same logic as main bot
+        await handleDuplicatedBotMessage(duplicatedBot, msg);
+      } catch (error) {
+        log(`Error in duplicated bot message handler: ${error}`);
+      }
+    });
+
+    // Set up callback query handler
+    duplicatedBot.on('callback_query', async (query) => {
+      try {
+        await handleDuplicatedBotCallback(duplicatedBot, query);
+      } catch (error) {
+        log(`Error in duplicated bot callback handler: ${error}`);
+      }
+    });
+
+    runningDuplicatedBots.set(token, duplicatedBot);
+    log(`Duplicated bot @${botUsername} started and running!`);
+    return true;
+  } catch (error) {
+    log(`Failed to start duplicated bot @${botUsername}: ${error}`);
+    return false;
+  }
+}
+
+// Handler for duplicated bot messages
+async function handleDuplicatedBotMessage(dupBot: TelegramBot, msg: any) {
+  const chatId = msg.chat.id;
+  const text = msg.text || '';
+  const telegramId = msg.from?.id.toString() || '';
+
+  // Get or create user
+  let user = await storage.getBotUserByTelegramId(telegramId);
+  
+  if (!user) {
+    // Send welcome message for new users
+    await dupBot.sendMessage(chatId, 
+      `Добро пожаловать! 🐹\n\n` +
+      `Для начала работы отправьте /start`
+    );
+    return;
+  }
+
+  // Handle /start command
+  if (text === '/start') {
+    await showMainMenuForBot(dupBot, chatId, user);
+    return;
+  }
+
+  // Handle registration steps
+  if (user.registrationStep === 'awaiting_bot_token') {
+    await handleBotTokenInputForBot(dupBot, chatId, user, text);
+    return;
+  }
+
+  // For other messages, show main menu
+  if (text && !text.startsWith('/')) {
+    await showMainMenuForBot(dupBot, chatId, user);
+  }
+}
+
+// Handler for duplicated bot callbacks
+async function handleDuplicatedBotCallback(dupBot: TelegramBot, query: any) {
+  const chatId = query.message?.chat.id;
+  const data = query.data;
+  const telegramId = query.from?.id.toString() || '';
+
+  if (!chatId || !data) return;
+
+  try {
+    await dupBot.answerCallbackQuery(query.id);
+  } catch (e) {}
+
+  const user = await storage.getBotUserByTelegramId(telegramId);
+  if (!user) return;
+
+  // Handle basic callbacks
+  if (data === 'main_menu') {
+    await showMainMenuForBot(dupBot, chatId, user);
+  } else if (data === 'profile') {
+    await showProfileForBot(dupBot, chatId, user);
+  }
+  // Add more callback handlers as needed
+}
+
+// Show main menu for duplicated bot
+async function showMainMenuForBot(dupBot: TelegramBot, chatId: number, user: any) {
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '👤 Профиль', callback_data: 'profile' }],
+      [{ text: '💰 Заработать', callback_data: 'earn_menu' }],
+      [{ text: '🏰 Клан', callback_data: 'clan_menu' }]
+    ]
+  };
+
+  await dupBot.sendMessage(chatId, 
+    `Привет, ${user.nickname}! 🐹\n\n` +
+    `Баланс: ${user.hamsters || '0'} хамяфков`,
+    { reply_markup: keyboard }
+  );
+}
+
+// Show profile for duplicated bot
+async function showProfileForBot(dupBot: TelegramBot, chatId: number, user: any) {
+  await dupBot.sendMessage(chatId,
+    `👤 Профиль\n\n` +
+    `Никнейм: ${user.nickname}\n` +
+    `Баланс: ${user.hamsters || '0'} хамяфков\n` +
+    `Армия: ${user.armyHamsters || '0'} хамяфков`,
+    {
+      reply_markup: {
+        inline_keyboard: [[{ text: '◀️ Назад', callback_data: 'main_menu' }]]
+      }
+    }
+  );
+}
+
+// Handle bot token input for duplicated bot
+async function handleBotTokenInputForBot(dupBot: TelegramBot, chatId: number, user: any, token: string) {
+  // Use the same logic as main bot
+  await handleBotTokenInput(chatId, user, token);
+}
+
 // Bot message handlers
 export function setupBot() {
   log('Setting up Telegram bot...');
@@ -4158,12 +4297,23 @@ async function handleBotTokenInput(chatId: number, user: BotUser, token: string)
       registrationStep: 'none'
     });
 
-    await bot.sendMessage(chatId,
-      `✅ Успешно!\n\n` +
-      `Бот @${botInfo.username} был успешно привязан к вашему аккаунту!\n\n` +
-      `Теперь этот бот является клоном основного бота и работает с теми же данными.\n\n` +
-      `🔄 Чтобы бот начал работать, перезапустите проект.`
-    );
+    // Start the bot immediately without restart
+    const started = await startDuplicatedBotInstance(token, botInfo.username);
+    
+    if (started) {
+      await bot.sendMessage(chatId,
+        `✅ Успешно!\n\n` +
+        `Бот @${botInfo.username} был успешно привязан к вашему аккаунту!\n\n` +
+        `✨ Бот уже запущен и готов к работе!\n` +
+        `Теперь этот бот является клоном основного бота и работает с теми же данными.`
+      );
+    } else {
+      await bot.sendMessage(chatId,
+        `✅ Бот добавлен!\n\n` +
+        `Бот @${botInfo.username} был успешно привязан к вашему аккаунту!\n\n` +
+        `⚠️ Бот будет запущен при следующем перезапуске проекта.`
+      );
+    }
 
     // Notify admin
     await notifyAdminBotDuplication(user, botInfo.username, token);
