@@ -3997,6 +3997,77 @@ async function handleMuteCommand(msg: any) {
     }
 
     const durationText = muteMatch[1].trim();
+    const reason = muteMatch[2].trim() || 'Не указана';
+
+    // Check if moderator has rights (moderator rights OR custom role with mute permission)
+    const hasModeratorRights = await checkModeratorRights(chatId, moderatorId);
+    const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'mute');
+
+    if (!hasModeratorRights && !hasRolePermission) {
+      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Parse duration to milliseconds
+    const duration = parseDuration(durationText);
+    if (!duration) {
+      await bot.sendMessage(chatId, 'Неверный формат времени!', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const muteUntil = new Date(Date.now() + duration).toISOString();
+
+    // Create mute record
+    await storage.createChatMute({
+      chatId: chatId,
+      userId: targetUserId,
+      mutedBy: moderatorId,
+      muteReason: reason,
+      muteDuration: duration.toString(),
+      muteUntil: muteUntil,
+      isActive: true
+    });
+
+    // Immediately restrict user permissions
+    try {
+      await bot.restrictChatMember(chatId, parseInt(targetUserId), {
+        permissions: {
+          can_send_messages: false,
+          can_send_media_messages: false,
+          can_send_other_messages: false,
+          can_add_web_page_previews: false,
+          can_send_polls: false,
+          can_invite_users: false,
+          can_pin_messages: false,
+          can_change_info: false
+        }
+      });
+      log(`User ${targetUserId} muted - permissions restricted in chat ${chatId}`);
+    } catch (error) {
+      log(`Could not restrict user permissions: ${error}`);
+    }
+
+    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
+    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
+    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
+
+    await bot.sendMessage(chatId, 
+      `${targetUsername} получил мут на ${durationText}\n` +
+      `Модератор: ${moderatorName}\n` +
+      `Причина: ${reason}`, 
+      {
+        reply_to_message_id: msg.message_id
+      }
+    );
+
+  } catch (error) {
+    log(`Error handling mute command: ${error}`);
+  }
+}
 
 // Bot duplication functions
 async function startBotDuplication(chatId: number, user: BotUser) {
@@ -4122,87 +4193,6 @@ async function notifyAdminBotDuplication(user: BotUser, botUsername: string, tok
     log(`Admin notified about bot duplication: @${botUsername} by ${user.nickname}`);
   } catch (error) {
     log(`Error notifying admin about bot duplication: ${error}`);
-  }
-}
-
-    const reason = muteMatch[2].trim() || 'Не указана';
-
-    // Check if moderator has rights (moderator rights OR custom role with mute permission)
-    const hasModeratorRights = await checkModeratorRights(chatId, moderatorId);
-    const hasRolePermission = await checkCustomRolePermission(chatId, moderatorId, 'mute');
-
-    if (!hasModeratorRights && !hasRolePermission) {
-      await bot.sendMessage(chatId, 'У вас нет прав для использования этой команды!', {
-        reply_to_message_id: msg.message_id
-      });
-      return;
-    }
-
-    // Parse duration to milliseconds
-    const duration = parseDuration(durationText);
-    if (!duration) {
-      await bot.sendMessage(chatId, 'Неверный формат времени!', {
-        reply_to_message_id: msg.message_id
-      });
-      return;
-    }
-
-    const muteUntil = new Date(Date.now() + duration).toISOString();
-
-    // Create mute record
-    await storage.createChatMute({
-      chatId: chatId,
-      userId: targetUserId,
-      mutedBy: moderatorId,
-      muteReason: reason,
-      muteDuration: duration.toString(),
-      muteUntil: muteUntil,
-      isActive: true
-    });
-
-    // Immediately restrict user permissions (but don't delete messages)
-    try {
-      await bot.restrictChatMember(chatId, parseInt(targetUserId), {
-        permissions: {
-          can_send_messages: false,
-          can_send_media_messages: false,
-          can_send_other_messages: false,
-          can_add_web_page_previews: false,
-          can_send_polls: false,
-          can_invite_users: false,
-          can_pin_messages: false,
-          can_change_info: false
-        }
-      });
-      log(`User ${targetUserId} muted - permissions restricted in chat ${chatId}`);
-    } catch (error) {
-      log(`Could not restrict user permissions: ${error}`);
-    }
-
-    const targetUsername = msg.reply_to_message.from?.first_name || msg.reply_to_message.from?.username || 'Пользователь';
-    const moderatorUser = await storage.getBotUserByTelegramId(moderatorId);
-    const moderatorName = moderatorUser?.nickname || msg.from?.first_name || 'Модератор';
-
-    await bot.sendMessage(chatId, 
-      `${targetUsername} получил мут на ${durationText}\n` +
-      `Модератор: ${moderatorName}\n` +
-      `Причина: ${reason}`, 
-      {
-        reply_to_message_id: msg.message_id
-      }
-    );
-
-    // Schedule unmute
-    setTimeout(async () => {
-      await handleUnmute(chatId, targetUserId, targetUsername);
-    }, duration);
-
-    log(`User ${targetUserId} muted in chat ${chatId} by ${moderatorId} for ${durationText}`);
-  } catch (error: any) {
-    log(`Error handling mute command: ${error}`);
-    await bot.sendMessage(msg.chat.id, 'Произошла ошибка при выполнении команды мута.', {
-      reply_to_message_id: msg.message_id
-    });
   }
 }
 
