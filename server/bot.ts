@@ -262,30 +262,8 @@ async function showMainMenuForBot(dupBot: TelegramBot, chatId: number, user: any
   );
 }
 
-// Show profile for duplicated bot
-async function showProfileForBot(dupBot: TelegramBot, chatId: number, user: any) {
-  await dupBot.sendMessage(chatId,
-    `👤 Профиль\n\n` +
-    `Никнейм: ${user.nickname}\n` +
-    `Баланс: ${user.hamsters || '0'} хамяфков\n` +
-    `Армия: ${user.armyHamsters || '0'} хамяфков`,
-    {
-      reply_markup: {
-        inline_keyboard: [[{ text: '◀️ Назад', callback_data: 'main_menu' }]]
-      }
-    }
-  );
-}
-
-// Handle bot token input for duplicated bot
-async function handleBotTokenInputForBot(dupBot: TelegramBot, chatId: number, user: any, token: string) {
-  // Use the same logic as main bot
-  await handleBotTokenInput(chatId, user, token);
-}
-
-// Bot message handlers
-export function setupBot() {
-  log('Setting up Telegram bot...');
+// Register all bot handlers for a given bot instance
+function registerBotHandlers(currentBot: TelegramBot) {
 
   // Handle admin commands
   bot.onText(/\/admin_give_hamsters (\d+) (.+)/, async (msg, match) => {
