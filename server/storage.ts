@@ -97,10 +97,6 @@ export interface IStorage {
   getUserAdTasks(userId: string): Promise<AdTask[]>;
 
   // Reaction submission methods
-
-  // Initialize duplicated bots array
-  duplicatedBots: any[] = [];
-
   createReactionSubmission(submission: InsertReactionSubmission): Promise<ReactionSubmission>;
   getReactionSubmission(id: string): Promise<ReactionSubmission | null>;
   getReactionSubmissionsByTask(taskId: string): Promise<ReactionSubmission[]>;
@@ -147,9 +143,6 @@ export interface IStorage {
   // Clan join request methods
   createClanJoinRequest(requestData: any): Promise<any>;
   getClanJoinRequests(clanId: string): Promise<any[]>;
-
-    this.duplicatedBots = await this.readJsonFile<any[]>(join(this.dataDir, 'duplicated_bots.json'), []);
-
   getUserClanJoinRequest(userId: string, clanId: string): Promise<any | null>;
   updateClanJoinRequest(requestId: string, updates: any): Promise<any | null>;
   isUserClanAdmin(userId: string, clanId: string): Promise<boolean>;
@@ -218,6 +211,9 @@ export class FileStorage implements IStorage {
   // Initialize custom role arrays
   customRoles: any[] = [];
   roleAssignments: any[] = [];
+  
+  // Initialize duplicated bots array
+  duplicatedBots: any[] = [];
 
   constructor() {
     this.dataDir = join(process.cwd(), 'data');
@@ -259,6 +255,7 @@ export class FileStorage implements IStorage {
     this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
     this.customRoles = await this.readJsonFile<any[]>(join(this.dataDir, 'custom_roles.json'), []);
     this.roleAssignments = await this.readJsonFile<any[]>(join(this.dataDir, 'role_assignments.json'), []);
+    this.duplicatedBots = await this.readJsonFile<any[]>(join(this.dataDir, 'duplicated_bots.json'), []);
   }
 
   private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
@@ -897,6 +894,9 @@ export class FileStorage implements IStorage {
     };
 
     this.adTasks[taskIndex] = updatedAdTask;
+    await this.saveAdTasks(this.adTasks);
+    return this.getReactionTask(id);
+  }
 
   // Duplicated bot methods implementation
   async createDuplicatedBot(botData: any): Promise<any> {
@@ -936,11 +936,6 @@ export class FileStorage implements IStorage {
     
     await this.writeJsonFile(join(this.dataDir, 'duplicated_bots.json'), this.duplicatedBots);
     return true;
-  }
-
-    await this.saveAdTasks(this.adTasks);
-
-    return this.getReactionTask(id);
   }
 
   async getPendingReactionTasks(excludeUserId?: string): Promise<any[]> {
@@ -1035,23 +1030,6 @@ export class FileStorage implements IStorage {
     return !!submission;
   }
 
-  // Auto-compensation methods (simplified stubs)
-  async createAutoCompensation(compensation: any): Promise<any> {
-    // This method seems to be a stub or placeholder.
-    // Based on the overall structure, it's likely intended to save compensation data.
-    // For now, returning the input as a placeholder.
-    // In a real implementation, this would involve saving to a file or database.
-    return compensation; 
-  }
-
-  async getPendingAutoCompensations(): Promise<any[]> {
-    return []; // Stub implementation
-  }
-
-  async updateAutoCompensation(id: string, updates: any): Promise<any | null> {
-    return null; // Stub implementation
-  }
-
   async getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any> {
     const submission = this.reactionSubmissions.find(sub => sub.userId === userId && sub.taskId === taskId);
     if (!submission) return null;
@@ -1060,13 +1038,13 @@ export class FileStorage implements IStorage {
       id: submission.id,
       taskId: submission.taskId,
       userId: submission.userId,
-      proofPhotoId: submission.proofPhoto,
+      proofPhotoId: submission.photoFileId,
       status: submission.status,
-      createdAt: submission.submittedAt
+      createdAt: submission.createdAt
     };
   }
 
-  // Auto-compensation methods (re-implementation based on likely intent)
+  // Auto-compensation methods
   async createAutoCompensation(compensation: any): Promise<any> {
     const id = randomUUID();
     const autoCompensation = {
@@ -1097,9 +1075,6 @@ export class FileStorage implements IStorage {
     await this.saveWebMessages(this.webMessages);
     return updatedComp;
   }
-
-    await this.writeJsonFile(join(this.dataDir, 'duplicated_bots.json'), this.duplicatedBots);
-
 
   async getAppealedReactionProofs(): Promise<ReactionSubmission[]> {
     return this.reactionSubmissions.filter(sub => sub.status === "appealed");
@@ -1490,27 +1465,6 @@ export class FileStorage implements IStorage {
       role.chatId === chatId && 
       role.name.toLowerCase() === roleName.toLowerCase()
     ) || null;
-  }
-
-  async deleteCustomRole(roleId: string): Promise<boolean> {
-    const initialLength = this.customRoles.length;
-    this.customRoles = this.customRoles.filter(role => role.id !== roleId);
-
-    if (this.customRoles.length === initialLength) {
-      return false; // Role not found
-    }
-
-    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
-    return true;
-  }
-
-  async deleteRoleAssignmentsByRole(roleId: string): Promise<void> {
-    this.roleAssignments = this.roleAssignments.filter(assignment => assignment.roleId !== roleId);
-    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
-  }
-
-  async getCustomRoleByName(chatId: string, name: string): Promise<any | null> {
-    return this.customRoles.find(role => role.chatId === chatId && role.name === name) || null;
   }
 
   async updateCustomRole(roleId: string, updates: any): Promise<any | null> {
