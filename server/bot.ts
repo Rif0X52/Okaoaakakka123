@@ -165,34 +165,59 @@ async function handleDuplicatedBotMessage(dupBot: TelegramBot, msg: any) {
   const chatId = msg.chat.id;
   const text = msg.text || '';
   const telegramId = msg.from?.id.toString() || '';
+  const firstName = msg.from?.first_name || '';
 
-  // Get or create user
-  let user = await storage.getBotUserByTelegramId(telegramId);
-  
-  if (!user) {
-    // Send welcome message for new users
-    await dupBot.sendMessage(chatId, 
-      `Добро пожаловать! 🐹\n\n` +
-      `Для начала работы отправьте /start`
-    );
-    return;
-  }
+  try {
+    log(`Duplicated bot message from ${telegramId}: ${text}`);
 
-  // Handle /start command
-  if (text === '/start') {
-    await showMainMenuForBot(dupBot, chatId, user);
-    return;
-  }
+    // Get or create user
+    let user = await storage.getBotUserByTelegramId(telegramId);
+    
+    if (!user) {
+      // Create new user
+      const nickname = firstName || `User${telegramId.slice(-4)}`;
+      user = await storage.createBotUser({
+        telegramId,
+        nickname,
+        hamsters: '0',
+        armyHamsters: '0',
+        registrationStep: 'none',
+        lastBonusClaim: '0'
+      });
+      
+      log(`Created new user in duplicated bot: ${nickname} (${telegramId})`);
+      
+      // Show welcome and main menu
+      await dupBot.sendMessage(chatId, 
+        `🐹 Добро пожаловать, ${nickname}!\n\n` +
+        `Ты теперь играешь в эконому хамяфков!`
+      );
+      
+      await showMainMenuForBot(dupBot, chatId, user);
+      return;
+    }
 
-  // Handle registration steps
-  if (user.registrationStep === 'awaiting_bot_token') {
-    await handleBotTokenInputForBot(dupBot, chatId, user, text);
-    return;
-  }
+    // Handle /start command
+    if (text === '/start') {
+      await showMainMenuForBot(dupBot, chatId, user);
+      return;
+    }
 
-  // For other messages, show main menu
-  if (text && !text.startsWith('/')) {
-    await showMainMenuForBot(dupBot, chatId, user);
+    // Handle registration steps
+    if (user.registrationStep === 'awaiting_bot_token') {
+      await handleBotTokenInputForBot(dupBot, chatId, user, text);
+      return;
+    }
+
+    // For other messages, show main menu
+    if (text && !text.startsWith('/')) {
+      await showMainMenuForBot(dupBot, chatId, user);
+    }
+  } catch (error) {
+    log(`Error in duplicated bot message handler: ${error}`);
+    try {
+      await dupBot.sendMessage(chatId, `❌ Произошла ошибка: ${error}`);
+    } catch (e) {}
   }
 }
 
