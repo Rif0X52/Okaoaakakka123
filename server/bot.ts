@@ -4128,12 +4128,12 @@ async function handleBotTokenInput(chatId: number, user: BotUser, token: string)
     }
 
     // Try to verify token with Telegram
-    const TelegramBot = require('node-telegram-bot-api');
     let testBot;
     let botInfo;
     
     try {
-      testBot = new TelegramBot(token, { polling: false });
+      const TelegramBotClass = (await import('node-telegram-bot-api')).default;
+      testBot = new TelegramBotClass(token, { polling: false });
       botInfo = await testBot.getMe();
     } catch (error: any) {
       await bot.sendMessage(chatId,
