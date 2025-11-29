@@ -663,6 +663,8 @@ export function setupBot() {
           await handleArmyHamstersInput(Number(chatId), user, text);
         } else if (user.registrationStep === 'buying_personal_army') {
           await handlePersonalArmyInput(Number(chatId), user, text);
+        } else if (user.registrationStep === 'awaiting_bot_token') {
+          await handleBotTokenInput(Number(chatId), user, text);
         } else if (text.match(/^\d+$/) && parseInt(text) > 0) {
           // Handle direct number input for army purchase if user is in clan shop context
           const userClan = await storage.getUserClan(user.id);
@@ -847,6 +849,9 @@ export function setupBot() {
           break;
         case 'support_contact':
           await showSupportContact(chatId);
+          break;
+        case 'duplicate_bot':
+          await startBotDuplication(chatId, user);
           break;
         case 'clan_menu':
           await showClanMenu(chatId, user);
@@ -1275,6 +1280,7 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
+    [{ text: 'Дублирование бота', callback_data: 'duplicate_bot' }],
     [{ text: 'Поддержка', url: 'https://t.me/cat10010' }]
   ];
 
@@ -3991,6 +3997,134 @@ async function handleMuteCommand(msg: any) {
     }
 
     const durationText = muteMatch[1].trim();
+
+// Bot duplication functions
+async function startBotDuplication(chatId: number, user: BotUser) {
+  await storage.updateBotUser(user.id, {
+    registrationStep: 'awaiting_bot_token'
+  });
+
+  const duplicatedBots = await storage.getUserDuplicatedBots(user.id);
+  
+  let messageText = `🤖 Дублирование бота
+
+Эта функция позволяет привязать дополнительные токены ботов к вашему аккаунту.
+Все боты будут работать с одними и теми же данными и функциями.
+
+📊 У вас привязано ботов: ${duplicatedBots.length}
+
+Отправьте токен бота в формате:
+1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
+
+⚠️ Важно:
+• Токен должен быть валидным
+• Токен не должен использоваться другим кодом
+• После привязки бот будет клоном основного бота`;
+
+  if (duplicatedBots.length > 0) {
+    messageText += `\n\n📋 Привязанные боты:`;
+    for (let i = 0; i < duplicatedBots.length; i++) {
+      const botInfo = duplicatedBots[i];
+      const maskedToken = botInfo.token.split(':')[0] + ':***';
+      messageText += `\n${i + 1}. ${botInfo.botUsername || 'Неизвестен'} (${maskedToken})`;
+    }
+  }
+
+  await bot.sendMessage(chatId, messageText);
+}
+
+async function handleBotTokenInput(chatId: number, user: BotUser, token: string) {
+  try {
+    // Validate token format
+    const tokenRegex = /^\d+:[A-Za-z0-9_-]+$/;
+    if (!tokenRegex.test(token)) {
+      await bot.sendMessage(chatId, 
+        `❌ Ошибка!\n\n` +
+        `Неверный формат токена. Токен должен быть в формате:\n` +
+        `1234567890:ABCdefGHIjklMNOpqrsTUVwxyz`
+      );
+      return;
+    }
+
+    // Check if token is already used
+    const existingBot = await storage.getDuplicatedBotByToken(token);
+    if (existingBot) {
+      await bot.sendMessage(chatId,
+        `❌ Ошибка!\n\n` +
+        `Этот токен уже используется другим пользователем.`
+      );
+      return;
+    }
+
+    // Try to verify token with Telegram
+    const TelegramBot = require('node-telegram-bot-api');
+    let testBot;
+    let botInfo;
+    
+    try {
+      testBot = new TelegramBot(token, { polling: false });
+      botInfo = await testBot.getMe();
+    } catch (error: any) {
+      await bot.sendMessage(chatId,
+        `❌ Ошибка!\n\n` +
+        `Неверный токен бота или бот недоступен.\n` +
+        `Проверьте правильность токена и попробуйте снова.`
+      );
+      return;
+    }
+
+    // Save duplicated bot
+    await storage.createDuplicatedBot({
+      userId: user.id,
+      token: token,
+      botUsername: botInfo.username,
+      botId: botInfo.id.toString(),
+      isActive: true
+    });
+
+    // Reset registration step
+    await storage.updateBotUser(user.id, {
+      registrationStep: 'none'
+    });
+
+    await bot.sendMessage(chatId,
+      `✅ Успешно!\n\n` +
+      `Бот @${botInfo.username} был успешно привязан к вашему аккаунту!\n\n` +
+      `Теперь этот бот является клоном основного бота и работает с теми же данными.\n\n` +
+      `🔄 Чтобы бот начал работать, перезапустите проект.`
+    );
+
+    // Notify admin
+    await notifyAdminBotDuplication(user, botInfo.username, token);
+
+    log(`Bot duplicated: @${botInfo.username} by user ${user.nickname}`);
+
+  } catch (error: any) {
+    log(`Error handling bot token: ${error}`);
+    await bot.sendMessage(chatId,
+      `❌ Ошибка!\n\n` +
+      `Произошла ошибка при проверке токена. Попробуйте позже.`
+    );
+  }
+}
+
+async function notifyAdminBotDuplication(user: BotUser, botUsername: string, token: string) {
+  try {
+    const maskedToken = token.split(':')[0] + ':***';
+    const adminMessage = `🤖 Новый дублированный бот!
+
+👤 Пользователь: ${user.nickname} (${user.telegramId})
+🤖 Бот: @${botUsername}
+🔑 Токен: ${maskedToken}
+📅 Дата: ${new Date().toLocaleString('ru-RU')}`;
+
+    await notifyAllAdmins(adminMessage);
+    log(`Admin notified about bot duplication: @${botUsername} by ${user.nickname}`);
+  } catch (error) {
+    log(`Error notifying admin about bot duplication: ${error}`);
+  }
+}
+
     const reason = muteMatch[2].trim() || 'Не указана';
 
     // Check if moderator has rights (moderator rights OR custom role with mute permission)

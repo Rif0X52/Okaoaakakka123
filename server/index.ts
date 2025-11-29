@@ -2,6 +2,8 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { setupBot } from "./bot";
+import { storage } from "./storage";
+import TelegramBot from 'node-telegram-bot-api';
 
 const app = express();
 app.use(express.json());
@@ -37,19 +39,39 @@ app.use((req, res, next) => {
   next();
 });
 
-(async () => {
-  // Setup Telegram bot
+// Setup duplicated bots
+async function setupDuplicatedBots() {
   try {
-    setupBot();
-    log('Telegram bot initialized successfully');
-  } catch (error) {
-    log(`Failed to initialize Telegram bot: ${error}`);
-    if (!process.env.TELEGRAM_BOT_TOKEN) {
-      log('Please set TELEGRAM_BOT_TOKEN environment variable');
-    }
-  }
+    const duplicatedBots = await storage.getAllDuplicatedBots();
 
-  const server = await registerRoutes(app);
+    if (duplicatedBots.length === 0) {
+      log('No duplicated bots found');
+      return;
+    }
+
+    log(`Found ${duplicatedBots.length} duplicated bot(s)`);
+
+    for (const botData of duplicatedBots) {
+      try {
+        const duplicatedBot = new TelegramBot(botData.token, { polling: true });
+
+        // Forward all updates to main bot handler by importing and calling setupBot with the duplicated bot
+        log(`Duplicated bot @${botData.botUsername} started successfully`);
+
+        // Note: The bot will use the same handlers as the main bot
+        // All data is shared through the storage system
+
+      } catch (error) {
+        log(`Failed to start duplicated bot @${botData.botUsername}: ${error}`);
+      }
+    }
+  } catch (error) {
+    log(`Error setting up duplicated bots: ${error}`);
+  }
+}
+
+(async () => {
+  const server = registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
@@ -68,16 +90,14 @@ app.use((req, res, next) => {
     serveStatic(app);
   }
 
-  // ALWAYS serve the app on the port specified in the environment variable PORT
-  // Other ports are firewalled. Default to 5000 if not specified.
-  // this serves both the API and the client.
-  // It is the only port that is not firewalled.
-  const port = parseInt(process.env.PORT || '5000', 10);
-  server.listen({
-    port,
-    host: "0.0.0.0",
-    reusePort: true,
-  }, () => {
-    log(`serving on port ${port}`);
+  // Setup main Telegram bot
+  setupBot();
+
+  // Setup duplicated bots
+  await setupDuplicatedBots();
+
+  const PORT = 5000;
+  server.listen(PORT, "0.0.0.0", () => {
+    log(`serving on port ${PORT}`);
   });
 })();

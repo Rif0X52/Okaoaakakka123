@@ -47,6 +47,14 @@ export interface IStorage {
   getAdTasks(): Promise<AdTask[]>;
   getActiveAdTasks(): Promise<AdTask[]>;
   getAdTask(id: string): Promise<AdTask | null>;
+
+  // Duplicated bot methods
+  createDuplicatedBot(botData: any): Promise<any>;
+  getDuplicatedBotByToken(token: string): Promise<any | null>;
+  getUserDuplicatedBots(userId: string): Promise<any[]>;
+  getAllDuplicatedBots(): Promise<any[]>;
+  deleteDuplicatedBot(id: string): Promise<boolean>;
+
   updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null>;
   deleteAdTask(id: string): Promise<boolean>;
 
@@ -89,6 +97,10 @@ export interface IStorage {
   getUserAdTasks(userId: string): Promise<AdTask[]>;
 
   // Reaction submission methods
+
+  // Initialize duplicated bots array
+  duplicatedBots: any[] = [];
+
   createReactionSubmission(submission: InsertReactionSubmission): Promise<ReactionSubmission>;
   getReactionSubmission(id: string): Promise<ReactionSubmission | null>;
   getReactionSubmissionsByTask(taskId: string): Promise<ReactionSubmission[]>;
@@ -135,6 +147,9 @@ export interface IStorage {
   // Clan join request methods
   createClanJoinRequest(requestData: any): Promise<any>;
   getClanJoinRequests(clanId: string): Promise<any[]>;
+
+    this.duplicatedBots = await this.readJsonFile<any[]>(join(this.dataDir, 'duplicated_bots.json'), []);
+
   getUserClanJoinRequest(userId: string, clanId: string): Promise<any | null>;
   updateClanJoinRequest(requestId: string, updates: any): Promise<any | null>;
   isUserClanAdmin(userId: string, clanId: string): Promise<boolean>;
@@ -882,6 +897,47 @@ export class FileStorage implements IStorage {
     };
 
     this.adTasks[taskIndex] = updatedAdTask;
+
+  // Duplicated bot methods implementation
+  async createDuplicatedBot(botData: any): Promise<any> {
+    const bot = {
+      id: randomUUID(),
+      userId: botData.userId,
+      token: botData.token,
+      botUsername: botData.botUsername,
+      botId: botData.botId,
+      isActive: botData.isActive !== false,
+      createdAt: new Date().toISOString()
+    };
+    this.duplicatedBots.push(bot);
+    await this.writeJsonFile(join(this.dataDir, 'duplicated_bots.json'), this.duplicatedBots);
+    return bot;
+  }
+
+  async getDuplicatedBotByToken(token: string): Promise<any | null> {
+    return this.duplicatedBots.find(bot => bot.token === token) || null;
+  }
+
+  async getUserDuplicatedBots(userId: string): Promise<any[]> {
+    return this.duplicatedBots.filter(bot => bot.userId === userId && bot.isActive);
+  }
+
+  async getAllDuplicatedBots(): Promise<any[]> {
+    return this.duplicatedBots.filter(bot => bot.isActive);
+  }
+
+  async deleteDuplicatedBot(id: string): Promise<boolean> {
+    const initialLength = this.duplicatedBots.length;
+    this.duplicatedBots = this.duplicatedBots.filter(bot => bot.id !== id);
+    
+    if (this.duplicatedBots.length === initialLength) {
+      return false;
+    }
+    
+    await this.writeJsonFile(join(this.dataDir, 'duplicated_bots.json'), this.duplicatedBots);
+    return true;
+  }
+
     await this.saveAdTasks(this.adTasks);
 
     return this.getReactionTask(id);
@@ -1041,6 +1097,9 @@ export class FileStorage implements IStorage {
     await this.saveWebMessages(this.webMessages);
     return updatedComp;
   }
+
+    await this.writeJsonFile(join(this.dataDir, 'duplicated_bots.json'), this.duplicatedBots);
+
 
   async getAppealedReactionProofs(): Promise<ReactionSubmission[]> {
     return this.reactionSubmissions.filter(sub => sub.status === "appealed");
