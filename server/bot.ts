@@ -1382,11 +1382,7 @@ async function showRegistrationChoice(chatId: number) {
 
   const buttons = [];
 
-  if (registeredCount < 3) {
-    buttons.push([{ text: 'Создать аккаунт', callback_data: 'register_new' }]);
-  }
-
-  buttons.push([{ text: 'Войти в аккаунт', callback_data: 'login_account' }]);
+  buttons.push([{ text: 'Создать аккаунт', callback_data: 'register_new' }]);
 
   const keyboard = {
     inline_keyboard: buttons
@@ -1431,16 +1427,21 @@ async function handleNicknameInput(chatId: number, user: BotUser, nickname: stri
     return;
   }
 
-  // Update user with nickname and move to password step
+  // Update user with nickname and mark as registered
   await storage.updateBotUser(user.id, {
     nickname,
-    registrationStep: 'awaiting_password'
+    isRegistered: true,
+    registrationStep: 'none'
   });
 
-  await bot.sendMessage(chatId, `Никнейм "${nickname}" принят!
+  await bot.sendMessage(chatId, `✅ Аккаунт создан!
 
-Теперь создайте пароль для вашего аккаунта.
-Пароль должен содержать минимум 6 символов:`);
+Никнейм: ${nickname}
+
+Добро пожаловать в эконому хамяфков! 🐹`);
+
+  // Show main menu
+  setTimeout(() => showMainMenu(chatId, nickname), 1500);
 }
 
 async function handlePasswordInput(chatId: number, user: BotUser, password: string) {
@@ -1568,21 +1569,11 @@ async function showAdditionalMenu(chatId: number) {
 
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
-    [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
-    [{ text: 'Поддержка', url: 'https://t.me/cat10010' }]
-  ];
-
-  // Add create account button if user has less than 3 accounts
-  if (registeredCount < 3) {
-    buttons.push([{ text: 'Создать аккаунт', callback_data: 'create_account' }]);
-  }
-
-  buttons.push(
-    [{ text: 'Удалить аккаунт', callback_data: 'delete_account' }],
+    [{ text: 'Поддержка', url: 'https://t.me/cat10010' }],
     [{ text: 'Назад к профилю', callback_data: 'back_to_profile' }]
-  );
+  ];
 
   const keyboard = {
     inline_keyboard: buttons
