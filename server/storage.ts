@@ -1,33 +1,26 @@
 import { type User, type InsertUser, type BotUser, type InsertBotUser, type AdTask, type InsertAdTask, type AdSubscription, type InsertAdSubscription, type PenaltyCheck, type InsertPenaltyCheck, type Message, type InsertMessage, type Chat, type InsertChat, type WebMessage, type InsertWebMessage, type ReactionSubmission, type InsertReactionSubmission } from "@shared/schema";
 import { randomUUID } from "crypto";
-import { promises as fs } from "fs";
-import { join } from "path";
+import { MongoClient, Db, Collection, ObjectId } from "mongodb";
 import { notifyAdminTaskCreated, notifyAdminClanCreated, notifyAdminClanDeleted } from "./notifications";
 
-// Simple log function
 function log(message: string) {
   console.log(`[${new Date().toISOString()}] ${message}`);
 }
 
-// Safe number parsing to handle scientific notation and invalid values
 function safeParseInt(value: string | null | undefined, defaultValue: number = 0): number {
   if (!value) return defaultValue;
-  
-  // Handle scientific notation by using parseFloat first, then Math.floor
   const floatValue = parseFloat(value);
-  if (isNaN(floatValue) || !isFinite(floatValue)) {
-    return defaultValue;
-  }
-  
+  if (isNaN(floatValue) || !isFinite(floatValue)) return defaultValue;
   return Math.floor(floatValue);
 }
+
+const MONGO_URL = (process.env.MONGO_URL || '').startsWith('mongodb') ? process.env.MONGO_URL : 'mongodb+srv://RifOX:m252525m@cluster0.c6bni8r.mongodb.net/?appName=Cluster0';
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
 
-  // Bot user methods
   getBotUsers(): Promise<BotUser[]>;
   getBotUser(id: string): Promise<BotUser | undefined>;
   getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined>;
@@ -42,28 +35,23 @@ export interface IStorage {
   getBotUserByReferralCode(code: string): Promise<BotUser | null>;
   generateReferralCode(userId: string): Promise<string | null>;
 
-  // Ad task methods
   createAdTask(task: InsertAdTask): Promise<AdTask>;
   getAdTasks(): Promise<AdTask[]>;
   getActiveAdTasks(): Promise<AdTask[]>;
   getAdTask(id: string): Promise<AdTask | null>;
-
   updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null>;
   deleteAdTask(id: string): Promise<boolean>;
 
-  // Ad subscription methods
   createAdSubscription(subscription: InsertAdSubscription): Promise<AdSubscription>;
   getAdSubscription(userId: string, taskId: string): Promise<AdSubscription | null>;
   updateAdSubscription(id: string, updates: Partial<AdSubscription>): Promise<AdSubscription | null>;
   getUserAdSubscriptions(userId: string): Promise<AdSubscription[]>;
 
-  // Penalty check methods
   createPenaltyCheck(penaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck>;
   getPendingPenaltyChecks(): Promise<PenaltyCheck[]>;
   updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null>;
   getPenaltyCheckByUserAndTask(userId: string, taskId: string): Promise<PenaltyCheck | null>;
 
-  // Message methods
   getMessages(): Promise<Message[]>;
   getAllMessages(): Promise<Message[]>;
   getMessage(id: string): Promise<Message | undefined>;
@@ -71,17 +59,14 @@ export interface IStorage {
   getRecentMessages(telegramChatId: string, limit?: number): Promise<Message[]>;
   createMessage(message: InsertMessage): Promise<Message>;
 
-  // Chat methods
   createChat(chat: InsertChat): Promise<Chat>;
   getChats(): Promise<Chat[]>;
   getChat(telegramChatId: string): Promise<Chat | null>;
   updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null>;
 
-  // Chat settings methods
   getChatSettings(chatId: string): Promise<any | null>;
   updateChatSettings(chatId: string, settings: any): Promise<any | null>;
 
-  // Web message methods
   createWebMessage(webMessage: InsertWebMessage): Promise<WebMessage>;
   getPendingWebMessages(): Promise<WebMessage[]>;
   getUnprocessedWebMessages(): Promise<WebMessage[]>;
@@ -89,7 +74,6 @@ export interface IStorage {
   markWebMessageSent(id: string): Promise<WebMessage | null>;
   getUserAdTasks(userId: string): Promise<AdTask[]>;
 
-  // Reaction submission methods
   createReactionSubmission(submission: InsertReactionSubmission): Promise<ReactionSubmission>;
   getReactionSubmission(id: string): Promise<ReactionSubmission | null>;
   getReactionSubmissionsByTask(taskId: string): Promise<ReactionSubmission[]>;
@@ -98,26 +82,22 @@ export interface IStorage {
   getAppealedReactionSubmissions(): Promise<ReactionSubmission[]>;
   updateReactionSubmission(id: string, updates: Partial<ReactionSubmission>): Promise<ReactionSubmission | null>;
 
-  // Reaction task methods
   createReactionTask(task: any): Promise<any>;
   getReactionTask(id: string): Promise<any | null>;
   updateReactionTask(id: string, updates: any): Promise<any | null>;
   getPendingReactionTasks(excludeUserId?: string): Promise<any[]>;
 
-  // Reaction proof methods
   createReactionProof(proof: any): Promise<any>;
   getReactionProof(id: string): Promise<any | null>;
   updateReactionProof(id: string, updates: any): Promise<any | null>;
   hasReactionProofForUser(userId: string, taskId: string): Promise<boolean>;
 
-  // Auto-compensation methods
   createAutoCompensation(compensation: any): Promise<any>;
   getPendingAutoCompensations(): Promise<any[]>;
   updateAutoCompensation(id: string, updates: any): Promise<any | null>;
   getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any>;
   getAppealedReactionProofs(): Promise<ReactionSubmission[]>;
 
-  // Clan methods
   createClan(clanData: any): Promise<any>;
   getClan(clanId: string): Promise<any | null>;
   getClanByName(name: string): Promise<any | null>;
@@ -133,7 +113,6 @@ export interface IStorage {
   getAllClans(): Promise<any[]>;
   getClansByArmyHamsters(): Promise<any[]>;
 
-  // Clan join request methods
   createClanJoinRequest(requestData: any): Promise<any>;
   getClanJoinRequests(clanId: string): Promise<any[]>;
   getUserClanJoinRequest(userId: string, clanId: string): Promise<any | null>;
@@ -141,20 +120,17 @@ export interface IStorage {
   isUserClanAdmin(userId: string, clanId: string): Promise<boolean>;
   setClanDeputy(clanId: string, deputyId: string | null): Promise<any | null>;
 
-  // Chat mute methods
   createChatMute(muteData: any): Promise<any>;
   getActiveMute(chatId: string, userId: string): Promise<any | null>;
   deactivateMute(muteId: string): Promise<any | null>;
   getExpiredMutes(): Promise<any[]>;
 
-  // Chat admin methods
   createChatAdmin(adminData: any): Promise<any>;
   getChatAdmin(chatId: string, userId: string): Promise<any | null>;
   removeChatAdmin(chatId: string, userId: string): Promise<any | null>;
   isChatAdmin(chatId: string, userId: string): Promise<boolean>;
   getAllChatAdmins(chatId: string): Promise<any[]>;
 
-  // Custom role methods
   createCustomRole(roleData: any): Promise<any>;
   getCustomRole(roleId: string): Promise<any | null>;
   getCustomRoleByName(chatId: string, name: string): Promise<any | null>;
@@ -162,7 +138,6 @@ export interface IStorage {
   deleteCustomRole(roleId: string): Promise<boolean>;
   getChatCustomRoles(chatId: string): Promise<any[]>;
 
-  // Role assignment methods
   assignRole(assignmentData: any): Promise<any>;
   removeRoleAssignment(chatId: string, userId: string, roleId: string): Promise<any | null>;
   getUserRoles(chatId: string, userId: string): Promise<any[]>;
@@ -171,222 +146,154 @@ export interface IStorage {
   getUserPermissions(chatId: string, userId: string): Promise<string[]>;
 }
 
-export class FileStorage implements IStorage {
-  private dataDir: string;
-  private usersFile: string;
-  private botUsersFile: string;
-  private adTasksFile: string;
-  private adSubscriptionsFile: string;
-  private penaltyChecksFile: string;
-  private messagesFile: string;
-  private chatsFile: string;
-  private webMessagesFile: string;
-  private reactionSubmissionsFile: string;
+export class MongoStorage implements IStorage {
+  private client: MongoClient;
+  private db: Db;
+  private connected: boolean = false;
 
-  private users: User[] = [];
-  private botUsers: BotUser[] = [];
-  private adTasks: AdTask[] = [];
-  private adSubscriptions: AdSubscription[] = [];
-  private penaltyChecks: PenaltyCheck[] = [];
-  private messages: Message[] = [];
-  private chats: Chat[] = [];
-  private webMessages: any[] = [];
-  private reactionSubmissions: ReactionSubmission[] = [];
-  private autoCompensations: any[] = []; // Note: This seems to be used for auto-compensation and potentially web messages
+  private usersCol: Collection<any>;
+  private botUsersCol: Collection<any>;
+  private adTasksCol: Collection<any>;
+  private adSubsCol: Collection<any>;
+  private penaltyChecksCol: Collection<any>;
+  private messagesCol: Collection<any>;
+  private chatsCol: Collection<any>;
+  private webMessagesCol: Collection<any>;
+  private reactionSubmissionsCol: Collection<any>;
+  private clansCol: Collection<any>;
+  private clanMembershipsCol: Collection<any>;
+  private clanBonusesCol: Collection<any>;
+  private clanJoinRequestsCol: Collection<any>;
+  private chatSettingsCol: Collection<any>;
+  private chatMutesCol: Collection<any>;
+  private chatAdminsCol: Collection<any>;
+  private customRolesCol: Collection<any>;
+  private roleAssignmentsCol: Collection<any>;
 
-  // Initialize clan arrays
-  clans: any[] = [];
-  clanMemberships: any[] = [];
-  clanBonuses: any[] = [];
-  clanJoinRequests: any[] = [];
-  chatSettings: any[] = [];
-
-  // Initialize custom role arrays
-  customRoles: any[] = [];
-  roleAssignments: any[] = [];
-  
   constructor() {
-    this.dataDir = join(process.cwd(), 'data');
-    this.usersFile = join(this.dataDir, 'users.json');
-    this.botUsersFile = join(this.dataDir, 'bot_users.json');
-    this.adTasksFile = join(this.dataDir, 'ad_tasks.json');
-    this.adSubscriptionsFile = join(this.dataDir, 'ad_subscriptions.json');
-    this.penaltyChecksFile = join(this.dataDir, 'penalty_checks.json');
-    this.messagesFile = join(this.dataDir, 'messages.json');
-    this.chatsFile = join(this.dataDir, 'chats.json');
-    this.webMessagesFile = join(this.dataDir, 'web_messages.json');
-    this.reactionSubmissionsFile = join(this.dataDir, 'reaction_submissions.json');
-    this.ensureDataDirectory();
-    this.initializeData(); // Initialize and load data from files
+    this.client = new MongoClient(MONGO_URL);
+    this.db = this.client.db('hamyafka_bot');
+    this.usersCol = this.db.collection('users');
+    this.botUsersCol = this.db.collection('bot_users');
+    this.adTasksCol = this.db.collection('ad_tasks');
+    this.adSubsCol = this.db.collection('ad_subscriptions');
+    this.penaltyChecksCol = this.db.collection('penalty_checks');
+    this.messagesCol = this.db.collection('messages');
+    this.chatsCol = this.db.collection('chats');
+    this.webMessagesCol = this.db.collection('web_messages');
+    this.reactionSubmissionsCol = this.db.collection('reaction_submissions');
+    this.clansCol = this.db.collection('clans');
+    this.clanMembershipsCol = this.db.collection('clan_memberships');
+    this.clanBonusesCol = this.db.collection('clan_bonuses');
+    this.clanJoinRequestsCol = this.db.collection('clan_join_requests');
+    this.chatSettingsCol = this.db.collection('chat_settings');
+    this.chatMutesCol = this.db.collection('chat_mutes');
+    this.chatAdminsCol = this.db.collection('chat_admins');
+    this.customRolesCol = this.db.collection('custom_roles');
+    this.roleAssignmentsCol = this.db.collection('role_assignments');
   }
 
-  private async ensureDataDirectory(): Promise<void> {
-    try {
-      await fs.mkdir(this.dataDir, { recursive: true });
-    } catch (error) {
-      console.error('Error creating data directory:', error);
+  async connect() {
+    if (!this.connected) {
+      await this.client.connect();
+      this.connected = true;
+      log('MongoDB connected successfully');
     }
   }
 
-  private async loadData(): Promise<void> {
-    this.users = await this.readJsonFile<User[]>(this.usersFile, []);
-    this.botUsers = await this.readJsonFile<BotUser[]>(this.botUsersFile, []);
-    this.adTasks = await this.readJsonFile<AdTask[]>(this.adTasksFile, []);
-    this.adSubscriptions = await this.readJsonFile<AdSubscription[]>(this.adSubscriptionsFile, []);
-    this.penaltyChecks = await this.readJsonFile<PenaltyCheck[]>(this.penaltyChecksFile, []);
-    this.messages = await this.readJsonFile<Message[]>(this.messagesFile, []);
-    this.chats = await this.readJsonFile<Chat[]>(this.chatsFile, []);
-    this.webMessages = await this.readJsonFile<any[]>(this.webMessagesFile, []);
-    this.reactionSubmissions = await this.readJsonFile<ReactionSubmission[]>(this.reactionSubmissionsFile, []);
-    this.clans = await this.readJsonFile<any[]>(join(this.dataDir, 'clans.json'), []);
-    this.clanMemberships = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_memberships.json'), []);
-    this.clanBonuses = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_bonuses.json'), []);
-    this.clanJoinRequests = await this.readJsonFile<any[]>(join(this.dataDir, 'clan_join_requests.json'), []);
-    this.chatSettings = await this.readJsonFile<any[]>(join(this.dataDir, 'chat_settings.json'), []);
-    this.customRoles = await this.readJsonFile<any[]>(join(this.dataDir, 'custom_roles.json'), []);
-    this.roleAssignments = await this.readJsonFile<any[]>(join(this.dataDir, 'role_assignments.json'), []);
-  }
+  // Initialize data from JSON files if collections are empty
+  async initializeFromJson(dataDir: string) {
+    const fs = await import('fs');
+    const path = await import('path');
+    const readJson = async (file: string, def: any[] = []) => {
+      try {
+        const data = await fs.promises.readFile(path.join(dataDir, file), 'utf-8');
+        return JSON.parse(data);
+      } catch { return def; }
+    };
 
-  private async readJsonFile<T>(filePath: string, defaultValue: T): Promise<T> {
-    try {
-      const data = await fs.readFile(filePath, 'utf-8');
-      return JSON.parse(data);
-    } catch (error) {
-      // If file doesn't exist, return default value
-      return defaultValue;
+    // Check if bot_users collection has data
+    const botUsersCount = await this.botUsersCol.countDocuments();
+    if (botUsersCount === 0) {
+      log('Migrating data from JSON files to MongoDB...');
+
+      const users = await readJson('users.json');
+      const botUsers = await readJson('bot_users.json');
+      const adTasks = await readJson('ad_tasks.json');
+      const adSubs = await readJson('ad_subscriptions.json');
+      const penalties = await readJson('penalty_checks.json');
+      const messages = await readJson('messages.json');
+      const chats = await readJson('chats.json');
+      const webMessages = await readJson('web_messages.json');
+      const reactionSubs = await readJson('reaction_submissions.json');
+      const clans = await readJson('clans.json');
+      const clanMemberships = await readJson('clan_memberships.json');
+      const clanBonuses = await readJson('clan_bonuses.json');
+      const clanJoinRequests = await readJson('clan_join_requests.json');
+      const chatSettings = await readJson('chat_settings.json');
+      const customRoles = await readJson('custom_roles.json');
+      const roleAssignments = await readJson('role_assignments.json');
+      const chatMutes = await readJson('chat_mutes.json');
+      const chatAdmins = await readJson('chat_admins.json');
+
+      if (users.length > 0) await this.usersCol.insertMany(users);
+      if (botUsers.length > 0) await this.botUsersCol.insertMany(botUsers);
+      if (adTasks.length > 0) await this.adTasksCol.insertMany(adTasks);
+      if (adSubs.length > 0) await this.adSubsCol.insertMany(adSubs);
+      if (penalties.length > 0) await this.penaltyChecksCol.insertMany(penalties);
+      if (messages.length > 0) await this.messagesCol.insertMany(messages);
+      if (chats.length > 0) await this.chatsCol.insertMany(chats);
+      if (webMessages.length > 0) await this.webMessagesCol.insertMany(webMessages);
+      if (reactionSubs.length > 0) await this.reactionSubmissionsCol.insertMany(reactionSubs);
+      if (clans.length > 0) await this.clansCol.insertMany(clans);
+      if (clanMemberships.length > 0) await this.clanMembershipsCol.insertMany(clanMemberships);
+      if (clanBonuses.length > 0) await this.clanBonusesCol.insertMany(clanBonuses);
+      if (clanJoinRequests.length > 0) await this.clanJoinRequestsCol.insertMany(clanJoinRequests);
+      if (chatSettings.length > 0) await this.chatSettingsCol.insertMany(chatSettings);
+      if (customRoles.length > 0) await this.customRolesCol.insertMany(customRoles);
+      if (roleAssignments.length > 0) await this.roleAssignmentsCol.insertMany(roleAssignments);
+      if (chatMutes.length > 0) await this.chatMutesCol.insertMany(chatMutes);
+      if (chatAdmins.length > 0) await this.chatAdminsCol.insertMany(chatAdmins);
+
+      log('Data migration complete!');
+    } else {
+      log('MongoDB already has data, skipping migration');
     }
   }
 
-  private async writeJsonFile<T>(filePath: string, data: T): Promise<void> {
-    try {
-      await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
-    } catch (error) {
-      console.error(`Error writing to ${filePath}:`, error);
-    }
-  }
-
-  private async getUsers(): Promise<User[]> {
-    return this.users;
-  }
-
-  private async saveUsers(users: User[]): Promise<void> {
-    this.users = users;
-    await this.writeJsonFile(this.usersFile, users);
-  }
-
-  async getBotUsers(): Promise<BotUser[]> {
-    return this.botUsers;
-  }
-
-  private async saveBotUsers(botUsers: BotUser[]): Promise<void> {
-    this.botUsers = botUsers;
-    await this.writeJsonFile(this.botUsersFile, botUsers);
-  }
-
-  async getAdTasks(): Promise<AdTask[]> {
-    return this.adTasks;
-  }
-
-  private async saveAdTasks(adTasks: AdTask[]): Promise<void> {
-    this.adTasks = adTasks;
-    await this.writeJsonFile(this.adTasksFile, adTasks);
-  }
-
-  private async getAdSubscriptions(): Promise<AdSubscription[]> {
-    return this.adSubscriptions;
-  }
-
-  private async saveAdSubscriptions(adSubscriptions: AdSubscription[]): Promise<void> {
-    this.adSubscriptions = adSubscriptions;
-    await this.writeJsonFile(this.adSubscriptionsFile, adSubscriptions);
-  }
-
-  private async getPenaltyChecks(): Promise<PenaltyCheck[]> {
-    return this.penaltyChecks;
-  }
-
-  private async savePenaltyChecks(penaltyChecks: PenaltyCheck[]): Promise<void> {
-    this.penaltyChecks = penaltyChecks;
-    await this.writeJsonFile(this.penaltyChecksFile, penaltyChecks);
-  }
-
-  async getMessages(): Promise<Message[]> {
-    return this.messages;
-  }
-
-  async getAllMessages(): Promise<Message[]> {
-    return this.messages;
-  }
-
-  private async saveMessages(messages: Message[]): Promise<void> {
-    this.messages = messages;
-    await this.writeJsonFile(this.messagesFile, messages);
-  }
-
-  async getChats(): Promise<Chat[]> {
-    return this.chats;
-  }
-
-  private async saveChats(chats: Chat[]): Promise<void> {
-    this.chats = chats;
-    await this.writeJsonFile(this.chatsFile, chats);
-  }
-
-  private async getWebMessages(): Promise<WebMessage[]> {
-    return this.webMessages;
-  }
-
-  private async saveWebMessages(webMessages: WebMessage[]): Promise<void> {
-    this.webMessages = webMessages;
-    await this.writeJsonFile(this.webMessagesFile, webMessages);
-  }
-
-  private async getReactionSubmissions(): Promise<ReactionSubmission[]> {
-    return this.reactionSubmissions;
-  }
-
-  private async saveReactionSubmissions(reactionSubmissions: ReactionSubmission[]): Promise<void> {
-    this.reactionSubmissions = reactionSubmissions;
-    await this.writeJsonFile(this.reactionSubmissionsFile, reactionSubmissions);
-  }
-
+  // User methods
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.find(user => user.id === id);
+    return (await this.usersCol.findOne({ id })) || undefined;
   }
-
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return this.users.find(user => user.username === username);
+    return (await this.usersCol.findOne({ username })) || undefined;
   }
-
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.push(user);
-    await this.saveUsers(this.users);
+    const user = { ...insertUser, id: randomUUID() };
+    await this.usersCol.insertOne(user);
     return user;
   }
 
+  // Bot user methods
+  async getBotUsers(): Promise<BotUser[]> {
+    return this.botUsersCol.find().toArray();
+  }
   async getBotUser(id: string): Promise<BotUser | undefined> {
-    return this.botUsers.find(user => user.id === id);
+    return (await this.botUsersCol.findOne({ id })) || undefined;
   }
-
   async getBotUserByTelegramId(telegramId: string): Promise<BotUser | undefined> {
-    return this.botUsers.find(user => user.telegramId === telegramId);
+    return (await this.botUsersCol.findOne({ telegramId })) || undefined;
   }
-
   async getBotUsersByTelegramId(telegramId: string): Promise<BotUser[]> {
-    return this.botUsers.filter(user => user.telegramId === telegramId);
+    return this.botUsersCol.find({ telegramId }).toArray();
   }
-
   async getBotUserByNickname(nickname: string): Promise<BotUser | undefined> {
-    return this.botUsers.find(user => user.nickname === nickname);
+    return (await this.botUsersCol.findOne({ nickname })) || undefined;
   }
-
   async createBotUser(insertBotUser: InsertBotUser): Promise<BotUser> {
-    const id = randomUUID();
     const botUser: BotUser = {
       ...insertBotUser,
-      id,
+      id: randomUUID(),
       firstName: insertBotUser.firstName ?? null,
       lastName: insertBotUser.lastName ?? null,
       username: insertBotUser.username ?? null,
@@ -394,423 +301,294 @@ export class FileStorage implements IStorage {
       phoneNumber: insertBotUser.phoneNumber ?? null,
       isRegistered: insertBotUser.isRegistered ?? false,
       registrationStep: insertBotUser.registrationStep ?? "none",
-      hamsters: insertBotUser.hamsters ?? "0", // Initialize hamsters
-      referralCode: null, // Initialize referral code
-      referredBy: insertBotUser.referredBy ?? null, // Properly set referredBy
-      lastBonusClaim: insertBotUser.lastBonusClaim ?? null, // Fix undefined issue
-      armyHamsters: insertBotUser.armyHamsters ?? "0" // Initialize armyHamsters
+      hamsters: insertBotUser.hamsters ?? "0",
+      referralCode: null,
+      referredBy: insertBotUser.referredBy ?? null,
+      lastBonusClaim: insertBotUser.lastBonusClaim ?? null,
+      armyHamsters: insertBotUser.armyHamsters ?? "0"
     };
-    this.botUsers.push(botUser);
-    await this.saveBotUsers(this.botUsers);
+    await this.botUsersCol.insertOne(botUser);
     return botUser;
   }
-
   async updateBotUser(id: string, updates: Partial<BotUser>): Promise<BotUser | undefined> {
-    const userIndex = this.botUsers.findIndex(user => user.id === id);
-
-    if (userIndex === -1) {
-      return undefined;
-    }
-
-    const updatedUser: BotUser = { ...this.botUsers[userIndex], ...updates };
-    this.botUsers[userIndex] = updatedUser;
-    await this.saveBotUsers(this.botUsers);
-    return updatedUser;
+    const result = await this.botUsersCol.findOneAndUpdate(
+      { id },
+      { $set: updates },
+      { returnDocument: 'after' }
+    );
+    return result || undefined;
   }
-
   async deleteBotUser(id: string): Promise<boolean> {
-    const initialLength = this.botUsers.length;
-    const filteredUsers = this.botUsers.filter(user => user.id !== id);
-
-    if (filteredUsers.length === initialLength) {
-      return false; // User not found
-    }
-
-    await this.saveBotUsers(filteredUsers);
-    return true;
+    const result = await this.botUsersCol.deleteOne({ id });
+    return result.deletedCount === 1;
   }
-
   async addHamsters(userId: string, amount: number): Promise<BotUser | null> {
-    try {
-      const user = await this.getBotUser(userId);
-      if (!user) return null;
-
-      const currentHamsters = safeParseInt(user.hamsters);
-      const newAmount = currentHamsters + amount;
-
-      const updatedUser = await this.updateBotUser(userId, { hamsters: newAmount.toString() });
-      return updatedUser || null;
-    } catch (error) {
-      console.error('Error adding hamsters:', error);
-      return null;
-    }
+    const user = await this.getBotUser(userId);
+    if (!user) return null;
+    const newAmount = safeParseInt(user.hamsters) + amount;
+    return await this.updateBotUser(userId, { hamsters: newAmount.toString() }) || null;
   }
-
   async getUserArmyHamsters(userId: string): Promise<string | null> {
     const user = await this.getBotUser(userId);
     return user?.armyHamsters || '0';
   }
-
   async addUserArmyHamsters(userId: string, amount: number): Promise<void> {
     const user = await this.getBotUser(userId);
     if (user) {
-      const currentAmount = safeParseInt(user.armyHamsters);
-      const newAmount = Math.max(0, currentAmount + amount);
+      const newAmount = Math.max(0, safeParseInt(user.armyHamsters) + amount);
       await this.updateBotUser(userId, { armyHamsters: newAmount.toString() });
     }
   }
-
   async getBotUserByReferralCode(code: string): Promise<BotUser | null> {
-    const user = this.botUsers.find(u => u.referralCode === code);
-    return user || null;
+    return await this.botUsersCol.findOne({ referralCode: code }) || null;
   }
-
   async generateReferralCode(userId: string): Promise<string | null> {
     const user = await this.getBotUser(userId);
     if (!user) return null;
-
-    if (user.referralCode) {
-      return user.referralCode; // Return existing code if already generated
-    }
-
-    // Generate unique referral code
-    const code = `ref_${user.telegramId}_${randomUUID().slice(0, 8)}`; // Shortened UUID for brevity
-
-    const updatedUser = await this.updateBotUser(userId, { referralCode: code });
-    return updatedUser ? updatedUser.referralCode : null;
+    if (user.referralCode) return user.referralCode;
+    const code = `ref_${user.telegramId}_${randomUUID().slice(0, 8)}`;
+    const updated = await this.updateBotUser(userId, { referralCode: code });
+    return updated?.referralCode || null;
   }
 
+  // Ad task methods
   async createAdTask(insertAdTask: InsertAdTask): Promise<AdTask> {
-    const id = randomUUID();
-    const adTask: AdTask = { 
-      ...insertAdTask, 
-      id,
+    const adTask: AdTask = {
+      ...insertAdTask,
+      id: randomUUID(),
       subscribersGot: insertAdTask.subscribersGot || "0",
       rewardPerSubscriber: insertAdTask.rewardPerSubscriber || "600",
       isActive: insertAdTask.isActive ?? true,
-      postMessage: insertAdTask.postMessage ?? null, // Fix undefined issue
+      postMessage: insertAdTask.postMessage ?? null,
       channelId: insertAdTask.channelId ?? null,
       messageId: insertAdTask.messageId ?? null,
       reactionType: insertAdTask.reactionType ?? null,
       reactionPhoto: insertAdTask.reactionPhoto ?? null
     };
-    this.adTasks.push(adTask);
-    await this.saveAdTasks(this.adTasks);
-
-    // Notify admin about new task creation
+    await this.adTasksCol.insertOne(adTask);
     try {
       const creator = await this.getBotUser(insertAdTask.creatorId);
       if (creator) {
-        await notifyAdminTaskCreated(
-          creator.nickname, 
-          insertAdTask.creatorId, 
-          insertAdTask.type, 
-          insertAdTask.title, 
-          insertAdTask.totalAmount
-        );
+        await notifyAdminTaskCreated(creator.nickname, insertAdTask.creatorId, insertAdTask.type, insertAdTask.title, insertAdTask.totalAmount);
       }
-    } catch (error) {
-      console.error('Error notifying admin about task creation:', error);
-    }
-
+    } catch (e) { console.error('Error notifying admin:', e); }
     return adTask;
   }
-
+  async getAdTasks(): Promise<AdTask[]> {
+    return this.adTasksCol.find().toArray();
+  }
   async getActiveAdTasks(): Promise<AdTask[]> {
-    return this.adTasks.filter(task => task.isActive && safeParseInt(task.remainingAmount) > 0);
+    return this.adTasksCol.find({ isActive: true, $expr: { $gt: [{ $toInt: "$remainingAmount" }, 0] } }).toArray();
   }
-
   async getAdTask(id: string): Promise<AdTask | null> {
-    return this.adTasks.find(task => task.id === id) || null;
+    return await this.adTasksCol.findOne({ id }) || null;
   }
-
   async updateAdTask(id: string, updates: Partial<AdTask>): Promise<AdTask | null> {
-    const taskIndex = this.adTasks.findIndex(task => task.id === id);
-
-    if (taskIndex === -1) {
-      return null;
-    }
-
-    const updatedTask: AdTask = { ...this.adTasks[taskIndex], ...updates };
-    this.adTasks[taskIndex] = updatedTask;
-    await this.saveAdTasks(this.adTasks);
-    return updatedTask;
+    const result = await this.adTasksCol.findOneAndUpdate(
+      { id }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async deleteAdTask(id: string): Promise<boolean> {
-    const initialLength = this.adTasks.length;
-    const filteredTasks = this.adTasks.filter(task => task.id !== id);
-
-    if (filteredTasks.length === initialLength) {
-      return false;
-    }
-
-    await this.saveAdTasks(filteredTasks);
-    return true;
+    const result = await this.adTasksCol.deleteOne({ id });
+    return result.deletedCount === 1;
+  }
+  async getUserAdTasks(userId: string): Promise<AdTask[]> {
+    return this.adTasksCol.find({ creatorId: userId }).toArray();
   }
 
-
-
+  // Ad subscription methods
   async createAdSubscription(insertAdSubscription: InsertAdSubscription): Promise<AdSubscription> {
-    const id = randomUUID();
-    const adSubscription: AdSubscription = { 
-      ...insertAdSubscription, 
-      id,
+    const sub: AdSubscription = {
+      ...insertAdSubscription,
+      id: randomUUID(),
       subscribed: insertAdSubscription.subscribed ?? false,
       rewardClaimed: insertAdSubscription.rewardClaimed ?? false,
       subscribedAt: insertAdSubscription.subscribedAt || null
     };
-    this.adSubscriptions.push(adSubscription);
-    await this.saveAdSubscriptions(this.adSubscriptions);
-    return adSubscription;
+    await this.adSubsCol.insertOne(sub);
+    return sub;
   }
-
   async getAdSubscription(userId: string, taskId: string): Promise<AdSubscription | null> {
-    return this.adSubscriptions.find(sub => sub.userId === userId && sub.taskId === taskId) || null;
+    return await this.adSubsCol.findOne({ userId, taskId }) || null;
   }
-
   async updateAdSubscription(id: string, updates: Partial<AdSubscription>): Promise<AdSubscription | null> {
-    const subIndex = this.adSubscriptions.findIndex(sub => sub.id === id);
-
-    if (subIndex === -1) {
-      return null;
-    }
-
-    const updatedSub: AdSubscription = { ...this.adSubscriptions[subIndex], ...updates };
-    this.adSubscriptions[subIndex] = updatedSub;
-    await this.saveAdSubscriptions(this.adSubscriptions);
-    return updatedSub;
+    const result = await this.adSubsCol.findOneAndUpdate(
+      { id }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async getUserAdSubscriptions(userId: string): Promise<AdSubscription[]> {
-    return this.adSubscriptions.filter(sub => sub.userId === userId);
+    return this.adSubsCol.find({ userId }).toArray();
   }
 
+  // Penalty check methods
   async createPenaltyCheck(insertPenaltyCheck: InsertPenaltyCheck): Promise<PenaltyCheck> {
-    const id = randomUUID();
-    const penaltyCheck: PenaltyCheck = {
+    const check: PenaltyCheck = {
       ...insertPenaltyCheck,
-      id,
+      id: randomUUID(),
       checked: insertPenaltyCheck.checked ?? false,
       penaltyApplied: insertPenaltyCheck.penaltyApplied ?? false,
       secondChanceOffered: insertPenaltyCheck.secondChanceOffered ?? false,
       secondChanceUsed: insertPenaltyCheck.secondChanceUsed ?? false,
       createdAt: new Date().toISOString()
     };
-    this.penaltyChecks.push(penaltyCheck);
-    await this.savePenaltyChecks(this.penaltyChecks);
-    return penaltyCheck;
+    await this.penaltyChecksCol.insertOne(check);
+    return check;
   }
-
   async getPendingPenaltyChecks(): Promise<PenaltyCheck[]> {
-    return this.penaltyChecks.filter(check => !check.checked);
+    return this.penaltyChecksCol.find({ checked: false }).toArray();
   }
-
   async updatePenaltyCheck(id: string, updates: Partial<PenaltyCheck>): Promise<PenaltyCheck | null> {
-    const checkIndex = this.penaltyChecks.findIndex(check => check.id === id);
-
-    if (checkIndex === -1) {
-      return null;
-    }
-
-    const updatedCheck: PenaltyCheck = { ...this.penaltyChecks[checkIndex], ...updates };
-    this.penaltyChecks[checkIndex] = updatedCheck;
-    await this.savePenaltyChecks(this.penaltyChecks);
-    return updatedCheck;
+    const result = await this.penaltyChecksCol.findOneAndUpdate(
+      { id }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async getPenaltyCheckByUserAndTask(userId: string, taskId: string): Promise<PenaltyCheck | null> {
-    return this.penaltyChecks.find(check => check.userId === userId && check.taskId === taskId) || null;
+    return await this.penaltyChecksCol.findOne({ userId, taskId }) || null;
   }
 
   // Message methods
+  async getMessages(): Promise<Message[]> {
+    return this.messagesCol.find().toArray();
+  }
+  async getAllMessages(): Promise<Message[]> {
+    return this.messagesCol.find().toArray();
+  }
+  async getMessage(id: string): Promise<Message | undefined> {
+    return (await this.messagesCol.findOne({ id })) || undefined;
+  }
+  async getMessagesByChat(telegramChatId: string): Promise<Message[]> {
+    return this.messagesCol.find({ telegramChatId }).toArray();
+  }
+  async getRecentMessages(telegramChatId: string, limit: number = 50): Promise<Message[]> {
+    return this.messagesCol.find({ telegramChatId }).sort({ createdAt: -1 }).limit(limit).toArray().then(arr => arr.reverse());
+  }
   async createMessage(insertMessage: InsertMessage): Promise<Message> {
-    const id = randomUUID();
-    const message: Message = {
+    const msg: Message = {
       ...insertMessage,
-      id,
+      id: randomUUID(),
       messageText: insertMessage.messageText ?? null,
       userName: insertMessage.userName ?? null,
       messageType: insertMessage.messageType ?? "text",
       isFromBot: insertMessage.isFromBot ?? false,
       createdAt: new Date().toISOString()
     };
-    this.messages.push(message);
-    await this.saveMessages(this.messages);
-    return message;
-  }
-
-  async getMessagesByChat(telegramChatId: string): Promise<Message[]> {
-    return this.messages.filter(msg => msg.telegramChatId === telegramChatId);
-  }
-
-  async getMessage(id: string): Promise<Message | undefined> {
-    return this.messages.find(msg => msg.id === id);
-  }
-
-  async getRecentMessages(telegramChatId: string, limit: number = 50): Promise<Message[]> {
-    return this.messages
-      .filter(msg => msg.telegramChatId === telegramChatId)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, limit)
-      .reverse(); // Return in chronological order
+    await this.messagesCol.insertOne(msg);
+    return msg;
   }
 
   // Chat methods
   async createChat(insertChat: InsertChat): Promise<Chat> {
-    const id = randomUUID();
     const chat: Chat = {
       ...insertChat,
-      id,
+      id: randomUUID(),
       chatTitle: insertChat.chatTitle ?? null,
       isActive: insertChat.isActive ?? true,
       antiSpamEnabled: insertChat.antiSpamEnabled ?? true,
       lastActivity: new Date().toISOString(),
       createdAt: new Date().toISOString()
     };
-    this.chats.push(chat);
-    await this.saveChats(this.chats);
+    await this.chatsCol.insertOne(chat);
     return chat;
   }
-
+  async getChats(): Promise<Chat[]> {
+    return this.chatsCol.find().toArray();
+  }
   async getChat(telegramChatId: string): Promise<Chat | null> {
-    return this.chats.find(chat => chat.telegramChatId === telegramChatId) || null;
+    return await this.chatsCol.findOne({ telegramChatId }) || null;
+  }
+  async updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null> {
+    const result = await this.chatsCol.findOneAndUpdate(
+      { telegramChatId }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
 
-  async updateChat(telegramChatId: string, updates: Partial<Chat>): Promise<Chat | null> {
-    const chatIndex = this.chats.findIndex(chat => chat.telegramChatId === telegramChatId);
-
-    if (chatIndex === -1) {
-      return null;
-    }
-
-    const updatedChat: Chat = { ...this.chats[chatIndex], ...updates };
-    this.chats[chatIndex] = updatedChat;
-    await this.saveChats(this.chats);
-    return updatedChat;
+  // Chat settings
+  async getChatSettings(chatId: string): Promise<any | null> {
+    return await this.chatSettingsCol.findOne({ chatId }) || null;
+  }
+  async updateChatSettings(chatId: string, updates: any): Promise<any | null> {
+    const result = await this.chatSettingsCol.findOneAndUpdate(
+      { chatId },
+      { $set: { ...updates, updatedAt: new Date().toISOString() }, $setOnInsert: { id: randomUUID(), creatorHidden: false, fakeCreatorId: null } },
+      { upsert: true, returnDocument: 'after' }
+    );
+    return result;
   }
 
   // Web message methods
   async createWebMessage(insertWebMessage: InsertWebMessage): Promise<WebMessage> {
-    const id = randomUUID();
-    const webMessage: WebMessage = {
+    const msg: WebMessage = {
       ...insertWebMessage,
-      id,
+      id: randomUUID(),
       targetUserId: insertWebMessage.targetUserId ?? null,
       sent: insertWebMessage.sent ?? false,
       sentAt: insertWebMessage.sentAt || null,
       createdAt: new Date().toISOString()
     };
-    this.webMessages.push(webMessage);
-    await this.saveWebMessages(this.webMessages);
-    return webMessage;
+    await this.webMessagesCol.insertOne(msg);
+    return msg;
   }
-
   async getPendingWebMessages(): Promise<WebMessage[]> {
-    return this.webMessages.filter(msg => !msg.sent);
+    return this.webMessagesCol.find({ sent: false }).toArray();
   }
-
   async getUnprocessedWebMessages(): Promise<WebMessage[]> {
-    return this.webMessages.filter(msg => !msg.sent);
+    return this.webMessagesCol.find({ sent: false }).toArray();
   }
-
   async markWebMessageAsProcessed(id: string, success: boolean = true): Promise<WebMessage | null> {
-    const msgIndex = this.webMessages.findIndex(msg => msg.id === id);
-
-    if (msgIndex === -1) {
-      return null;
-    }
-
-    const updatedMsg: WebMessage = { 
-      ...this.webMessages[msgIndex], 
-      sent: success, 
-      sentAt: success ? new Date().toISOString() : null
-    };
-    this.webMessages[msgIndex] = updatedMsg;
-    await this.saveWebMessages(this.webMessages);
-    return updatedMsg;
+    const result = await this.webMessagesCol.findOneAndUpdate(
+      { id },
+      { $set: { sent: success, sentAt: success ? new Date().toISOString() : null } },
+      { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async markWebMessageSent(id: string): Promise<WebMessage | null> {
-    const msgIndex = this.webMessages.findIndex(msg => msg.id === id);
-
-    if (msgIndex === -1) {
-      return null;
-    }
-
-    const updatedMsg: WebMessage = { 
-      ...this.webMessages[msgIndex], 
-      sent: true, 
-      sentAt: new Date().toISOString() 
-    };
-    this.webMessages[msgIndex] = updatedMsg;
-    await this.saveWebMessages(this.webMessages);
-    return updatedMsg;
+    return this.markWebMessageAsProcessed(id, true);
   }
 
-  async getUserAdTasks(userId: string): Promise<AdTask[]> {
-    return this.adTasks.filter(task => task.creatorId === userId);
-  }
-
+  // Reaction submission methods
   async createReactionSubmission(insertReactionSubmission: InsertReactionSubmission): Promise<ReactionSubmission> {
-    const id = randomUUID();
-    const reactionSubmission: ReactionSubmission = {
+    const sub: ReactionSubmission = {
       ...insertReactionSubmission,
-      id,
+      id: randomUUID(),
       status: insertReactionSubmission.status || "pending",
       submittedAt: new Date().toISOString(),
       reviewedAt: insertReactionSubmission.reviewedAt || null,
       appealedAt: insertReactionSubmission.appealedAt || null,
       reviewNote: insertReactionSubmission.reviewNote || null
     };
-    this.reactionSubmissions.push(reactionSubmission);
-    await this.saveReactionSubmissions(this.reactionSubmissions);
-    return reactionSubmission;
+    await this.reactionSubmissionsCol.insertOne(sub);
+    return sub;
   }
-
   async getReactionSubmission(id: string): Promise<ReactionSubmission | null> {
-    return this.reactionSubmissions.find(sub => sub.id === id) || null;
+    return await this.reactionSubmissionsCol.findOne({ id }) || null;
   }
-
   async getReactionSubmissionsByTask(taskId: string): Promise<ReactionSubmission[]> {
-    return this.reactionSubmissions.filter(sub => sub.taskId === taskId);
+    return this.reactionSubmissionsCol.find({ taskId }).toArray();
   }
-
   async getReactionSubmissionsByUser(userId: string): Promise<ReactionSubmission[]> {
-    return this.reactionSubmissions.filter(sub => sub.userId === userId);
+    return this.reactionSubmissionsCol.find({ userId }).toArray();
   }
-
   async getPendingReactionSubmissions(): Promise<ReactionSubmission[]> {
-    return this.reactionSubmissions.filter(sub => sub.status === "pending");
+    return this.reactionSubmissionsCol.find({ status: "pending" }).toArray();
   }
-
   async getAppealedReactionSubmissions(): Promise<ReactionSubmission[]> {
-    return this.reactionSubmissions.filter(sub => sub.status === "appealed");
+    return this.reactionSubmissionsCol.find({ status: "appealed" }).toArray();
   }
-
   async updateReactionSubmission(id: string, updates: Partial<ReactionSubmission>): Promise<ReactionSubmission | null> {
-    const subIndex = this.reactionSubmissions.findIndex(sub => sub.id === id);
-
-    if (subIndex === -1) {
-      return null;
-    }
-
-    const updatedSub: ReactionSubmission = { ...this.reactionSubmissions[subIndex], ...updates };
-    this.reactionSubmissions[subIndex] = updatedSub;
-    await this.saveReactionSubmissions(this.reactionSubmissions);
-    return updatedSub;
+    const result = await this.reactionSubmissionsCol.findOneAndUpdate(
+      { id }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
 
   // Reaction task methods
   async createReactionTask(task: any): Promise<any> {
     const id = randomUUID();
-    const reactionTask = {
-      ...task,
-      id,
-      createdAt: task.createdAt || new Date().toISOString()
-    };
-
-    // Store reaction tasks as ad tasks with special type
     const adTask: AdTask = {
       id,
       creatorId: task.creatorId,
@@ -830,37 +608,19 @@ export class FileStorage implements IStorage {
       reactionType: null,
       reactionPhoto: null
     };
-
-    this.adTasks.push(adTask);
-    await this.saveAdTasks(this.adTasks);
-
-    // Notify admin about new reaction task creation
+    await this.adTasksCol.insertOne(adTask);
     try {
       const creator = await this.getBotUser(task.creatorId);
-      if (creator) {
-        await notifyAdminTaskCreated(
-          creator.nickname, 
-          task.creatorId, 
-          'reaction', 
-          adTask.title, 
-          adTask.totalAmount
-        );
-      }
-    } catch (error) {
-      console.error('Error notifying admin about reaction task creation:', error);
-    }
-
-    return reactionTask;
+      if (creator) await notifyAdminTaskCreated(creator.nickname, task.creatorId, 'reaction', adTask.title, adTask.totalAmount);
+    } catch (e) { console.error('Error:', e); }
+    return { id, ...task, createdAt: adTask.createdAt };
   }
-
   async getReactionTask(id: string): Promise<any | null> {
-    const task = this.adTasks.find(task => task.id === id && task.type === 'reaction');
+    const task = await this.adTasksCol.findOne({ id, type: 'reaction' });
     if (!task) return null;
-
     return {
-      id: task.id,
-      creatorId: task.creatorId,
-      type: task.channelId ? 2 : 1, // 1 for any reaction, 2 for photo reaction
+      id: task.id, creatorId: task.creatorId,
+      type: task.channelId && !task.link ? 2 : 1,
       photoFileId: task.channelId,
       pricePerReaction: task.rewardPerSubscriber,
       reactionsNeeded: task.subscribersNeeded,
@@ -871,38 +631,21 @@ export class FileStorage implements IStorage {
       createdAt: task.createdAt
     };
   }
-
   async updateReactionTask(id: string, updates: any): Promise<any | null> {
-    const taskIndex = this.adTasks.findIndex(task => task.id === id && task.type === 'reaction');
-    if (taskIndex === -1) return null;
-
-    const updatedAdTask = {
-      ...this.adTasks[taskIndex],
-      subscribersGot: updates.reactionsGot || this.adTasks[taskIndex].subscribersGot,
-      isActive: updates.status !== 'completed'
-    };
-
-    this.adTasks[taskIndex] = updatedAdTask;
-    await this.saveAdTasks(this.adTasks);
-    return this.getReactionTask(id);
+    const result = await this.adTasksCol.findOneAndUpdate(
+      { id, type: 'reaction' },
+      { $set: { subscribersGot: updates.reactionsGot || '0', isActive: updates.status !== 'completed' } },
+      { returnDocument: 'after' }
+    );
+    return result ? this.getReactionTask(id) : null;
   }
-
   async getPendingReactionTasks(excludeUserId?: string): Promise<any[]> {
-    const reactionTasks = this.adTasks.filter(task => {
-      const remainingReactions = safeParseInt(task.subscribersNeeded) - safeParseInt(task.subscribersGot);
-      const hasRemainingBudget = safeParseInt(task.remainingAmount) > 0;
-
-      return task.type === 'reaction' && 
-        task.isActive && 
-        remainingReactions > 0 &&
-        hasRemainingBudget &&
-        (!excludeUserId || task.creatorId !== excludeUserId);
-    });
-
-    return reactionTasks.map(task => ({
-      id: task.id,
-      creatorId: task.creatorId,
-      type: task.channelId && !task.link ? 2 : 1, // 2 for photo, 1 for message link
+    const filter: any = { type: 'reaction', isActive: true };
+    if (excludeUserId) filter.creatorId = { $ne: excludeUserId };
+    const tasks = await this.adTasksCol.find(filter).toArray();
+    return tasks.filter(t => safeParseInt(t.subscribersNeeded) - safeParseInt(t.subscribersGot) > 0 && safeParseInt(t.remainingAmount) > 0).map(task => ({
+      id: task.id, creatorId: task.creatorId,
+      type: task.channelId && !task.link ? 2 : 1,
       messageLink: task.link || task.postMessage,
       photoFileId: task.channelId && !task.link ? task.channelId : null,
       channelName: task.channelId,
@@ -911,672 +654,266 @@ export class FileStorage implements IStorage {
       reactionsNeeded: task.subscribersNeeded,
       reactionsGot: task.subscribersGot,
       totalCost: task.remainingAmount,
-      status: 'active',
-      title: task.title,
-      createdAt: task.createdAt
+      status: 'active', title: task.title, createdAt: task.createdAt
     }));
   }
 
   // Reaction proof methods
   async createReactionProof(proof: any): Promise<any> {
     const id = randomUUID();
-    const reactionProof = {
-      ...proof,
-      id,
-      createdAt: proof.createdAt || new Date().toISOString()
-    };
-
-    // Store as reaction submission
     const submission: ReactionSubmission = {
-      id,
-      taskId: proof.taskId,
-      userId: proof.userId,
+      id, taskId: proof.taskId, userId: proof.userId,
       proofPhoto: proof.proofPhotoId,
       status: proof.status || 'pending',
       submittedAt: new Date().toISOString(),
-      reviewedAt: null,
-      appealedAt: null,
-      reviewNote: null
+      reviewedAt: null, appealedAt: null, reviewNote: null
     };
-
-    this.reactionSubmissions.push(submission);
-    await this.saveReactionSubmissions(this.reactionSubmissions);
-    return reactionProof;
+    await this.reactionSubmissionsCol.insertOne(submission);
+    return { ...proof, id, createdAt: submission.submittedAt };
   }
-
   async getReactionProof(id: string): Promise<any | null> {
-    const submission = this.reactionSubmissions.find(sub => sub.id === id);
-    if (!submission) return null;
-
-    return {
-      id: submission.id,
-      taskId: submission.taskId,
-      userId: submission.userId,
-      proofPhotoId: submission.proofPhoto,
-      status: submission.status,
-      createdAt: submission.submittedAt
-    };
+    const sub = await this.reactionSubmissionsCol.findOne({ id });
+    if (!sub) return null;
+    return { id: sub.id, taskId: sub.taskId, userId: sub.userId, proofPhotoId: sub.proofPhoto, status: sub.status, createdAt: sub.submittedAt };
   }
-
   async updateReactionProof(id: string, updates: any): Promise<any | null> {
-    const subIndex = this.reactionSubmissions.findIndex(sub => sub.id === id);
-    if (subIndex === -1) return null;
-
-    const updatedSub = {
-      ...this.reactionSubmissions[subIndex],
-      status: updates.status || this.reactionSubmissions[subIndex].status,
-      reviewedAt: updates.status ? new Date().toISOString() : this.reactionSubmissions[subIndex].reviewedAt
-    };
-
-    this.reactionSubmissions[subIndex] = updatedSub;
-    await this.saveReactionSubmissions(this.reactionSubmissions);
-
-    return this.getReactionProof(id);
+    const result = await this.reactionSubmissionsCol.findOneAndUpdate(
+      { id },
+      { $set: { status: updates.status || 'pending', reviewedAt: updates.status ? new Date().toISOString() : null } },
+      { returnDocument: 'after' }
+    );
+    return result ? this.getReactionProof(id) : null;
   }
-
   async hasReactionProofForUser(userId: string, taskId: string): Promise<boolean> {
-    const submission = this.reactionSubmissions.find(sub => sub.userId === userId && sub.taskId === taskId);
-    return !!submission;
+    return !!(await this.reactionSubmissionsCol.findOne({ userId, taskId }));
   }
-
   async getReactionProofByUserAndTask(userId: string, taskId: string): Promise<any> {
-    const submission = this.reactionSubmissions.find(sub => sub.userId === userId && sub.taskId === taskId);
-    if (!submission) return null;
-
-    return {
-      id: submission.id,
-      taskId: submission.taskId,
-      userId: submission.userId,
-      proofPhotoId: submission.photoFileId,
-      status: submission.status,
-      createdAt: submission.createdAt
-    };
+    const sub = await this.reactionSubmissionsCol.findOne({ userId, taskId });
+    if (!sub) return null;
+    return { id: sub.id, taskId: sub.taskId, userId: sub.userId, proofPhotoId: sub.photoFileId, status: sub.status, createdAt: sub.createdAt };
+  }
+  async getAppealedReactionProofs(): Promise<ReactionSubmission[]> {
+    return this.reactionSubmissionsCol.find({ status: "appealed" }).toArray();
   }
 
   // Auto-compensation methods
   async createAutoCompensation(compensation: any): Promise<any> {
-    const id = randomUUID();
-    const autoCompensation = {
-      ...compensation,
-      id,
-      processed: compensation.processed || false,
-      createdAt: compensation.createdAt || new Date().toISOString()
-    };
-
-    // Store in web messages for now (we can create a separate file if needed)
-    this.webMessages.push(autoCompensation);
-    await this.saveWebMessages(this.webMessages);
-    return autoCompensation;
+    const item = { ...compensation, id: randomUUID(), processed: false, createdAt: new Date().toISOString() };
+    await this.webMessagesCol.insertOne(item);
+    return item;
   }
-
   async getPendingAutoCompensations(): Promise<any[]> {
-    return this.webMessages.filter(msg => 
-      msg.proofId && !msg.processed && msg.scheduledFor
-    );
+    return this.webMessagesCol.find({ proofId: { $exists: true }, processed: false, scheduledFor: { $exists: true } }).toArray();
   }
-
   async updateAutoCompensation(id: string, updates: any): Promise<any | null> {
-    const compIndex = this.webMessages.findIndex(comp => comp.id === id);
-    if (compIndex === -1) return null;
-
-    const updatedComp = { ...this.webMessages[compIndex], ...updates };
-    this.webMessages[compIndex] = updatedComp;
-    await this.saveWebMessages(this.webMessages);
-    return updatedComp;
-  }
-
-  async getAppealedReactionProofs(): Promise<ReactionSubmission[]> {
-    return this.reactionSubmissions.filter(sub => sub.status === "appealed");
+    const result = await this.webMessagesCol.findOneAndUpdate(
+      { id }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
 
   // Clan methods
   async createClan(clanData: any): Promise<any> {
-    const clan = {
-      id: randomUUID(),
-      name: clanData.name,
-      ownerId: clanData.ownerId,
-      treasury: clanData.treasury || '0',
-      maxMembers: clanData.maxMembers || '10',
-      createdAt: new Date().toISOString(),
-      armyHamsters: '0' // Initialize armyHamsters
-    };
-    this.clans.push(clan);
-    await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
-
-    // Notify admin about clan creation
+    const clan = { id: randomUUID(), ...clanData, treasury: clanData.treasury || '0', maxMembers: clanData.maxMembers || '10', createdAt: new Date().toISOString(), armyHamsters: '0' };
+    await this.clansCol.insertOne(clan);
     try {
       const creator = await this.getBotUser(clanData.ownerId);
-      await notifyAdminClanCreated(
-        creator?.nickname || 'Unknown',
-        creator?.telegramId || clanData.ownerId,
-        clan.name
-      );
-    } catch (error) {
-      console.log(`Failed to notify admin about clan creation: ${error}`);
-    }
-
+      await notifyAdminClanCreated(creator?.nickname || 'Unknown', creator?.telegramId || clanData.ownerId, clan.name);
+    } catch (e) { console.log('Notify error:', e); }
     return clan;
   }
-
   async getClan(clanId: string): Promise<any | null> {
-    return this.clans.find(clan => clan.id === clanId);
+    return await this.clansCol.findOne({ id: clanId }) || null;
   }
-
   async getClanByName(name: string): Promise<any | null> {
-    return this.clans.find(clan => clan.name === name);
+    return await this.clansCol.findOne({ name }) || null;
   }
-
   async updateClan(clanId: string, updates: any): Promise<any | null> {
-    const clanIndex = this.clans.findIndex(clan => clan.id === clanId);
-    if (clanIndex !== -1) {
-      this.clans[clanIndex] = { ...this.clans[clanIndex], ...updates };
-      await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
-      return this.clans[clanIndex];
-    }
-    return null;
+    const result = await this.clansCol.findOneAndUpdate(
+      { id: clanId }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async deleteClan(clanId: string, deletedById?: string): Promise<boolean> {
-    const clanIndex = this.clans.findIndex(clan => clan.id === clanId);
-    if (clanIndex !== -1) {
-      const clan = this.clans[clanIndex];
-
-      // Notify admin about clan deletion
-      try {
-        const deleter = deletedById ? await this.getBotUser(deletedById) : null;
-        await notifyAdminClanDeleted(
-          clan.name,
-          clan.id,
-          deleter?.nickname || 'System',
-          deleter?.telegramId || 'system'
-        );
-      } catch (error) {
-        console.log(`Failed to notify admin about clan deletion: ${error}`);
-      }
-
-      this.clans.splice(clanIndex, 1);
-      // Удаляем всех участников клана
-      this.clanMemberships = this.clanMemberships.filter(membership => membership.clanId !== clanId);
-      await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
-      await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
-      return true;
-    }
-    return false;
+    const clan = await this.getClan(clanId);
+    if (!clan) return false;
+    try {
+      const deleter = deletedById ? await this.getBotUser(deletedById) : null;
+      await notifyAdminClanDeleted(clan.name, clan.id, deleter?.nickname || 'System', deleter?.telegramId || 'system');
+    } catch (e) { console.log('Notify error:', e); }
+    await this.clansCol.deleteOne({ id: clanId });
+    await this.clanMembershipsCol.deleteMany({ clanId });
+    return true;
   }
-
   async getUserClan(userId: string): Promise<any | null> {
-    const membership = this.clanMemberships.find(m => m.userId === userId);
-    if (membership) {
-      return this.getClan(membership.clanId);
-    }
+    const membership = await this.clanMembershipsCol.findOne({ userId });
+    if (membership) return this.getClan(membership.clanId);
     return null;
   }
-
   async createClanMembership(membershipData: any): Promise<any> {
-    const membership = {
-      id: randomUUID(),
-      clanId: membershipData.clanId,
-      userId: membershipData.userId,
-      joinedAt: new Date().toISOString()
-    };
-    this.clanMemberships.push(membership);
-    await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
+    const membership = { id: randomUUID(), ...membershipData, joinedAt: new Date().toISOString() };
+    await this.clanMembershipsCol.insertOne(membership);
     return membership;
   }
-
   async getClanMembers(clanId: string): Promise<any[]> {
-    return this.clanMemberships.filter(m => m.clanId === clanId);
+    return this.clanMembershipsCol.find({ clanId }).toArray();
   }
-
   async getClanMembersCount(clanId: string): Promise<number> {
-    return this.clanMemberships.filter(m => m.clanId === clanId).length;
+    return this.clanMembershipsCol.countDocuments({ clanId });
   }
-
   async removeClanMember(userId: string): Promise<boolean> {
-    const membershipIndex = this.clanMemberships.findIndex(m => m.userId === userId);
-    if (membershipIndex !== -1) {
-      this.clanMemberships.splice(membershipIndex, 1);
-      await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
-      return true;
-    }
-    return false;
+    const result = await this.clanMembershipsCol.deleteOne({ userId });
+    return result.deletedCount === 1;
   }
-
   async createClanBonus(bonusData: any): Promise<any> {
-    const bonus = {
-      id: randomUUID(),
-      clanId: bonusData.clanId,
-      userId: bonusData.userId,
-      amount: bonusData.amount || '1000',
-      claimedAt: new Date().toISOString()
-    };
-    this.clanBonuses.push(bonus);
-    await this.writeJsonFile(join(this.dataDir, 'clan_bonuses.json'), this.clanBonuses);
+    const bonus = { id: randomUUID(), ...bonusData, amount: bonusData.amount || '1000', claimedAt: new Date().toISOString() };
+    await this.clanBonusesCol.insertOne(bonus);
     return bonus;
   }
-
   async addToTreasury(clanId: string, amount: number): Promise<any | null> {
     const clan = await this.getClan(clanId);
-    if (clan) {
-      const currentTreasury = safeParseInt(clan.treasury);
-      const newTreasury = currentTreasury + amount;
-      return this.updateClan(clanId, { treasury: newTreasury.toString() });
-    }
-    return null;
+    if (!clan) return null;
+    const newTreasury = safeParseInt(clan.treasury) + amount;
+    return this.updateClan(clanId, { treasury: newTreasury.toString() });
   }
-
   async getAllClans(): Promise<any[]> {
-    return this.clans;
+    return this.clansCol.find().toArray();
   }
-
   async getClansByArmyHamsters(): Promise<any[]> {
-    // Implement clan sorting by army hamsters
-    return this.clans?.sort((a, b) => safeParseInt(b.armyHamsters) - safeParseInt(a.armyHamsters)) || [];
+    return this.clansCol.find().sort({ armyHamsters: -1 }).toArray();
   }
 
   // Clan join request methods
   async createClanJoinRequest(requestData: any): Promise<any> {
-    const request = {
-      id: randomUUID(),
-      clanId: requestData.clanId,
-      userId: requestData.userId,
-      status: 'pending',
-      requestedAt: new Date().toISOString()
-    };
-    this.clanJoinRequests.push(request);
-    await this.writeJsonFile(join(this.dataDir, 'clan_join_requests.json'), this.clanJoinRequests);
-    return request;
+    const req = { id: randomUUID(), ...requestData, status: 'pending', requestedAt: new Date().toISOString() };
+    await this.clanJoinRequestsCol.insertOne(req);
+    return req;
   }
-
   async getClanJoinRequests(clanId: string): Promise<any[]> {
-    return this.clanJoinRequests.filter(req => req.clanId === clanId && req.status === 'pending');
+    return this.clanJoinRequestsCol.find({ clanId, status: 'pending' }).toArray();
   }
-
   async getUserClanJoinRequest(userId: string, clanId: string): Promise<any | null> {
-    return this.clanJoinRequests.find(req => req.userId === userId && req.clanId === clanId && req.status === 'pending') || null;
+    return await this.clanJoinRequestsCol.findOne({ userId, clanId, status: 'pending' }) || null;
   }
-
   async updateClanJoinRequest(requestId: string, updates: any): Promise<any | null> {
-    const requestIndex = this.clanJoinRequests?.findIndex(req => req.id === requestId);
-    if (requestIndex !== undefined && requestIndex >= 0 && this.clanJoinRequests) {
-      this.clanJoinRequests[requestIndex] = { ...this.clanJoinRequests[requestIndex], ...updates };
-      await this.save(); // Assuming save() writes all data files
-      return this.clanJoinRequests[requestIndex];
-    }
-    return null;
+    const result = await this.clanJoinRequestsCol.findOneAndUpdate(
+      { id: requestId }, { $set: updates }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async isUserClanAdmin(userId: string, clanId: string): Promise<boolean> {
     const clan = await this.getClan(clanId);
     return clan ? (clan.ownerId === userId || clan.deputyId === userId) : false;
   }
-
   async setClanDeputy(clanId: string, deputyId: string | null): Promise<any | null> {
     return this.updateClan(clanId, { deputyId });
   }
 
-  // Chat mute functions
+  // Chat mute methods
   async createChatMute(muteData: any): Promise<any> {
-    const muteId = randomUUID();
-    const mute = {
-      id: muteId,
-      ...muteData,
-      createdAt: new Date().toISOString()
-    };
-
-    // Load existing mutes
-    let chatMutes: any[] = [];
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
-      chatMutes = Array.isArray(data) ? data : [];
-    } catch (error) {
-      chatMutes = [];
-    }
-
-    // Add new mute
-    chatMutes.push(mute);
-    await this.writeJsonFile(join(this.dataDir, 'chat_mutes.json'), chatMutes);
-
+    const mute = { id: randomUUID(), ...muteData, createdAt: new Date().toISOString() };
+    await this.chatMutesCol.insertOne(mute);
     return mute;
   }
-
   async getActiveMute(chatId: string, userId: string): Promise<any | null> {
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
-      const chatMutes = Array.isArray(data) ? data : [];
-
-      const now = new Date();
-      const mute = chatMutes.find(
-        m => m.chatId === chatId && 
-             m.userId === userId && 
-             m.isActive === true &&
-             new Date(m.muteUntil) > now
-      );
-
-      return mute || null;
-    } catch (error) {
-      return null;
-    }
+    const now = new Date().toISOString();
+    return await this.chatMutesCol.findOne({
+      chatId, userId, isActive: true,
+      muteUntil: { $gt: now }
+    }) || null;
   }
-
   async deactivateMute(muteId: string): Promise<any | null> {
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
-      const chatMutes = Array.isArray(data) ? data : [];
-
-      const muteIndex = chatMutes.findIndex(m => m.id === muteId);
-      if (muteIndex === -1) {
-        return null;
-      }
-
-      chatMutes[muteIndex].isActive = false;
-      await this.writeJsonFile(join(this.dataDir, 'chat_mutes.json'), chatMutes);
-
-      return chatMutes[muteIndex];
-    } catch (error) {
-      return null;
-    }
+    const result = await this.chatMutesCol.findOneAndUpdate(
+      { id: muteId }, { $set: { isActive: false } }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async getExpiredMutes(): Promise<any[]> {
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_mutes.json'));
-      const chatMutes = Array.isArray(data) ? data : [];
-
-      const now = new Date();
-      return chatMutes.filter(m => 
-        m.isActive === true && 
-        new Date(m.muteUntil) <= now
-      );
-    } catch (error) {
-      return [];
-    }
+    const now = new Date().toISOString();
+    return this.chatMutesCol.find({ isActive: true, muteUntil: { $lte: now } }).toArray();
   }
 
-  // Chat admin functions
+  // Chat admin methods
   async createChatAdmin(adminData: any): Promise<any> {
-    const adminId = randomUUID();
-    const admin = {
-      id: adminId,
-      ...adminData,
-      appointedAt: new Date().toISOString()
-    };
-
-    // Load existing chat admins
-    let chatAdmins: any[] = [];
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
-      chatAdmins = Array.isArray(data) ? data : [];
-    } catch (error) {
-      chatAdmins = [];
-    }
-
-    // Add new admin
-    chatAdmins.push(admin);
-    await this.writeJsonFile(join(this.dataDir, 'chat_admins.json'), chatAdmins);
-
+    const admin = { id: randomUUID(), ...adminData, appointedAt: new Date().toISOString() };
+    await this.chatAdminsCol.insertOne(admin);
     return admin;
   }
-
   async getAllChatAdmins(chatId: string): Promise<any[]> {
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
-      const chatAdmins = Array.isArray(data) ? data : [];
-      return chatAdmins.filter(admin => admin.chatId === chatId);
-    } catch (error) {
-      return [];
-    }
+    return this.chatAdminsCol.find({ chatId }).toArray();
   }
-
   async isChatAdmin(chatId: string, userId: string): Promise<boolean> {
-    const chatAdmins = await this.getAllChatAdmins(chatId);
-    return chatAdmins.some(admin => admin.userId === userId);
+    const count = await this.chatAdminsCol.countDocuments({ chatId, userId });
+    return count > 0;
   }
-
   async getChatAdmin(chatId: string, userId: string): Promise<any | null> {
-    const chatAdmins = await this.getAllChatAdmins(chatId);
-    return chatAdmins.find(admin => admin.userId === userId) || null;
+    return await this.chatAdminsCol.findOne({ chatId, userId }) || null;
   }
-
   async removeChatAdmin(chatId: string, userId: string): Promise<any | null> {
-    try {
-      const data = await this.readJsonFile(join(this.dataDir, 'chat_admins.json'));
-      let chatAdmins = Array.isArray(data) ? data : [];
-
-      const adminIndex = chatAdmins.findIndex(admin => 
-        admin.chatId === chatId && admin.userId === userId
-      );
-
-      if (adminIndex === -1) {
-        return null;
-      }
-
-      const removedAdmin = chatAdmins.splice(adminIndex, 1)[0];
-      await this.writeJsonFile(join(this.dataDir, 'chat_admins.json'), chatAdmins);
-
-      return removedAdmin;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  // Chat settings methods
-  async getChatSettings(chatId: string): Promise<any | null> {
-    return this.chatSettings.find(settings => settings.chatId === chatId) || null;
-  }
-
-  async updateChatSettings(chatId: string, updates: any): Promise<any | null> {
-    let settingsIndex = this.chatSettings.findIndex(settings => settings.chatId === chatId);
-
-    if (settingsIndex === -1) {
-      // Create new settings if not exists
-      const newSettings = {
-        id: randomUUID(),
-        chatId: chatId,
-        creatorHidden: false,
-        fakeCreatorId: null,
-        ...updates,
-        updatedAt: new Date().toISOString()
-      };
-      this.chatSettings.push(newSettings);
-      await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
-      return newSettings;
-    } else {
-      // Update existing settings
-      this.chatSettings[settingsIndex] = {
-        ...this.chatSettings[settingsIndex],
-        ...updates,
-        updatedAt: new Date().toISOString()
-      };
-      await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
-      return this.chatSettings[settingsIndex];
-    }
+    const result = await this.chatAdminsCol.findOneAndDelete({ chatId, userId });
+    return result || null;
   }
 
   // Custom role methods
   async createCustomRole(roleData: any): Promise<any> {
-    const role = {
-      id: randomUUID(),
-      ...roleData,
-      createdAt: new Date().toISOString()
-    };
-    this.customRoles.push(role);
-    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
+    const role = { id: randomUUID(), ...roleData, createdAt: new Date().toISOString() };
+    await this.customRolesCol.insertOne(role);
     return role;
   }
-
   async getCustomRole(roleId: string): Promise<any | null> {
-    return this.customRoles.find(role => role.id === roleId) || null;
+    return await this.customRolesCol.findOne({ id: roleId }) || null;
   }
-
   async getCustomRoleByName(chatId: string, roleName: string): Promise<any | null> {
-    return this.customRoles.find(role => 
-      role.chatId === chatId && 
-      role.name.toLowerCase() === roleName.toLowerCase()
-    ) || null;
+    return await this.customRolesCol.findOne({ chatId, name: { $regex: new RegExp(`^${roleName}$`, 'i') } }) || null;
   }
-
   async updateCustomRole(roleId: string, updates: any): Promise<any | null> {
-    const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
-    if (roleIndex === -1) return null;
-
-    this.customRoles[roleIndex] = {
-      ...this.customRoles[roleIndex],
-      ...updates,
-      updatedAt: new Date().toISOString()
-    };
-    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
-    return this.customRoles[roleIndex];
+    const result = await this.customRolesCol.findOneAndUpdate(
+      { id: roleId }, { $set: { ...updates, updatedAt: new Date().toISOString() } }, { returnDocument: 'after' }
+    );
+    return result || null;
   }
-
   async deleteCustomRole(roleId: string): Promise<boolean> {
-    const roleIndex = this.customRoles.findIndex(role => role.id === roleId);
-    if (roleIndex === -1) return false;
-
-    this.customRoles.splice(roleIndex, 1);
-    // Also remove all assignments for this role
-    this.roleAssignments = this.roleAssignments.filter(assignment => assignment.roleId !== roleId);
-
-    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
-    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    await this.customRolesCol.deleteOne({ id: roleId });
+    await this.roleAssignmentsCol.deleteMany({ roleId });
     return true;
   }
-
   async getChatCustomRoles(chatId: string): Promise<any[]> {
-    return this.customRoles.filter(role => role.chatId === chatId);
+    return this.customRolesCol.find({ chatId }).toArray();
   }
 
   // Role assignment methods
   async assignRole(assignmentData: any): Promise<any> {
-    const assignment = {
-      id: randomUUID(),
-      ...assignmentData,
-      createdAt: new Date().toISOString()
-    };
-    this.roleAssignments.push(assignment);
-    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
+    const assignment = { id: randomUUID(), ...assignmentData, assignedAt: new Date().toISOString() };
+    await this.roleAssignmentsCol.insertOne(assignment);
     return assignment;
   }
-
   async removeRoleAssignment(chatId: string, userId: string, roleId: string): Promise<any | null> {
-    const assignmentIndex = this.roleAssignments.findIndex(
-      assignment => assignment.chatId === chatId && assignment.userId === userId && assignment.roleId === roleId
-    );
-    if (assignmentIndex === -1) return null;
-
-    const removedAssignment = this.roleAssignments.splice(assignmentIndex, 1)[0];
-    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
-    return removedAssignment;
+    const result = await this.roleAssignmentsCol.findOneAndDelete({ chatId, userId, roleId });
+    return result || null;
   }
-
   async getUserRoles(chatId: string, userId: string): Promise<any[]> {
-    const userAssignments = this.roleAssignments.filter(
-      assignment => assignment.chatId === chatId && assignment.userId === userId
-    );
-
-    const roles = [];
-    for (const assignment of userAssignments) {
-      const role = await this.getCustomRole(assignment.roleId);
-      if (role) roles.push(role);
-    }
-    return roles;
+    return this.roleAssignmentsCol.find({ chatId, userId }).toArray();
   }
-
   async getRoleAssignments(roleId: string): Promise<any[]> {
-    return this.roleAssignments.filter(assignment => assignment.roleId === roleId);
+    return this.roleAssignmentsCol.find({ roleId }).toArray();
   }
-
-  async getRoleAssignmentsByChat(chatId: string): Promise<any[]> {
-    return this.roleAssignments.filter(assignment => assignment.chatId === chatId);
-  }
-
-  async getRoleAssignmentsByUser(userId: string, chatId: string): Promise<any[]> {
-    return this.roleAssignments.filter(assignment => 
-      assignment.userId === userId && assignment.chatId === chatId
-    );
-  }
-
   async hasRole(chatId: string, userId: string, roleName: string): Promise<boolean> {
-    const userRoles = await this.getUserRoles(chatId, userId);
-    return userRoles.some(role => role.name === roleName);
+    const role = await this.getCustomRoleByName(chatId, roleName);
+    if (!role) return false;
+    const count = await this.roleAssignmentsCol.countDocuments({ chatId, userId, roleId: role.id });
+    return count > 0;
   }
-
   async getUserPermissions(chatId: string, userId: string): Promise<string[]> {
-    const userRoles = await this.getUserRoles(chatId, userId);
-    const allPermissions = new Set<string>();
-
-    userRoles.forEach(role => {
-      try {
-        const permissions = JSON.parse(role.permissions || '[]');
-        permissions.forEach((perm: string) => allPermissions.add(perm));
-      } catch {
-        // Ignore invalid JSON
+    const assignments = await this.roleAssignmentsCol.find({ chatId, userId }).toArray();
+    const perms = new Set<string>();
+    for (const a of assignments) {
+      const role = await this.getCustomRole(a.roleId);
+      if (role?.permissions) {
+        role.permissions.forEach((p: string) => perms.add(p));
       }
-    });
-
-    return Array.from(allPermissions);
-  }
-
-  // This method was updated to initialize armyHamsters field for existing clans and users.
-  async initializeData() {
-    try {
-      await this.loadData();
-
-      // Инициализация поля armyHamsters для существующих кланов
-      let clansUpdated = false;
-      for (const clan of this.clans) {
-        if (!clan.armyHamsters) {
-          clan.armyHamsters = '0';
-          clansUpdated = true;
-        }
-      }
-
-      if (clansUpdated) {
-        await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
-        log('Initialized armyHamsters field for existing clans');
-      }
-
-      // Инициализация поля armyHamsters для существующих пользователей
-      let usersUpdated = false;
-      for (const user of this.botUsers) {
-        if (!user.armyHamsters) {
-          user.armyHamsters = '0';
-          usersUpdated = true;
-        }
-      }
-
-      if (usersUpdated) {
-        await this.saveBotUsers(this.botUsers);
-        log('Initialized armyHamsters field for existing users');
-      }
-
-      log('JSON storage initialized successfully');
-    } catch (error) {
-      log(`Failed to initialize JSON storage: ${error}`);
-      throw error;
     }
-  }
-
-  // Helper to save all data (assuming this is needed for updates like clan join requests)
-  private async save(): Promise<void> {
-    await this.writeJsonFile(this.usersFile, this.users);
-    await this.writeJsonFile(this.botUsersFile, this.botUsers);
-    await this.writeJsonFile(this.adTasksFile, this.adTasks);
-    await this.writeJsonFile(this.adSubscriptionsFile, this.adSubscriptions);
-    await this.writeJsonFile(this.penaltyChecksFile, this.penaltyChecks);
-    await this.writeJsonFile(this.messagesFile, this.messages);
-    await this.writeJsonFile(this.chatsFile, this.chats);
-    await this.writeJsonFile(this.webMessagesFile, this.webMessages);
-    await this.writeJsonFile(this.reactionSubmissionsFile, this.reactionSubmissions);
-    await this.writeJsonFile(join(this.dataDir, 'clans.json'), this.clans);
-    await this.writeJsonFile(join(this.dataDir, 'clan_memberships.json'), this.clanMemberships);
-    await this.writeJsonFile(join(this.dataDir, 'clan_bonuses.json'), this.clanBonuses);
-    await this.writeJsonFile(join(this.dataDir, 'clan_join_requests.json'), this.clanJoinRequests);
-    await this.writeJsonFile(join(this.dataDir, 'chat_settings.json'), this.chatSettings);
-    await this.writeJsonFile(join(this.dataDir, 'custom_roles.json'), this.customRoles);
-    await this.writeJsonFile(join(this.dataDir, 'role_assignments.json'), this.roleAssignments);
-    // Add other files if necessary
+    return Array.from(perms);
   }
 }
 
-export const storage = new FileStorage();
+export const storage = new MongoStorage();

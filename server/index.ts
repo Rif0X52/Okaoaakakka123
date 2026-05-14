@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { setupBot } from "./bot";
 import { storage } from "./storage";
+import { join } from "path";
 
 const app = express();
 app.use(express.json());
@@ -39,6 +40,16 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Connect to MongoDB first
+  try {
+    await storage.connect();
+    // Migrate data from JSON files on first run
+    await storage.initializeFromJson(join(process.cwd(), 'data'));
+  } catch (error) {
+    log(`MongoDB connection failed: ${error}`);
+    process.exit(1);
+  }
+
   const server = await registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
@@ -49,16 +60,12 @@ app.use((req, res, next) => {
     throw err;
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
   if (app.get("env") === "development") {
     await setupVite(app, server);
   } else {
     serveStatic(app);
   }
 
-  // Setup main Telegram bot
   setupBot();
 
   const PORT = 5000;
