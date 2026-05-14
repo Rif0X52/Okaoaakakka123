@@ -8,7 +8,7 @@ import { randomUUID } from 'crypto';
 import { notifyAdminError as notifyError, notifyAdminTaskCreated, notifyAdminUserRegistered, notifyAdminClanCreated, notifyAdminClanDeleted, notifyAdminPenalty } from './notifications';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8209169673:AAHPACEk6ftCHfSR_oDggmB_6yOPIWMfiN4';
-const ADMIN_ID = '5286005736'; // Admin Telegram ID
+const ADMIN_IDS = ['5286005736', '8566122835']; // Admin Telegram IDs
 
 // Bonus system constants
 const BONUS_AMOUNT = 2500;
@@ -257,7 +257,6 @@ async function handleDuplicatedBotCallback(dupBot: TelegramBot, query: any) {
       inline_keyboard: [
         [{ text: '🎁 Бонус', callback_data: 'bonus' }],
         [{ text: '💸 Перевод', callback_data: 'transfer' }],
-        [{ text: '➡️ Дублирование бота', callback_data: 'bot_duplication' }],
         [{ text: '◀️ Назад', callback_data: 'back_to_main' }]
       ]
     };
@@ -286,7 +285,7 @@ async function handleDuplicatedBotCallback(dupBot: TelegramBot, query: any) {
   }
 
   // Bot duplication
-  if (data === 'bot_duplication') {
+  if (data === 'bot_duplication_removed') {
     await dupBot.sendMessage(chatId,
       `➡️ Дублирование бота\n\n` +
       `Отправьте токен вашего бота (получен у @BotFather):\n\n` +
@@ -420,7 +419,7 @@ export function setupBot() {
     const adminId = msg.from?.id.toString() || '';
 
     // Check if user is admin
-    if (adminId !== ADMIN_ID) {
+    if (!ADMIN_IDS.includes(adminId)) {
       await bot.sendMessage(chatId, 'У вас нет прав для выполнения этой команды.');
       return;
     }
@@ -482,7 +481,7 @@ export function setupBot() {
     const adminId = msg.from?.id.toString() || '';
 
     // Check if user is admin
-    if (adminId !== ADMIN_ID) {
+    if (!ADMIN_IDS.includes(adminId)) {
       await bot.sendMessage(chatId, 'У вас нет прав для выполнения этой команды.');
       return;
     }
@@ -535,7 +534,7 @@ export function setupBot() {
     const chatId = msg.chat.id;
     const telegramId = msg.from?.id.toString() || '';
 
-    if (telegramId !== ADMIN_ID) {
+    if (!ADMIN_IDS.includes(telegramId)) {
       await bot.sendMessage(chatId, 'У вас нет прав для доступа к админ панели.');
       return;
     }
@@ -553,7 +552,7 @@ export function setupBot() {
     const chatId = msg.chat.id;
     const telegramId = msg.from?.id.toString() || '';
 
-    if (telegramId !== ADMIN_ID) {
+    if (!ADMIN_IDS.includes(telegramId)) {
       await bot.sendMessage(chatId, 'У вас нет прав для доступа к админ панели.');
       return;
     }
@@ -1106,6 +1105,10 @@ export function setupBot() {
         case 'back_to_advertise':
           await showAdvertiseMenu(chatId, user);
           break;
+        case 'cancel_ad_creation':
+          await storage.updateBotUser(user.id, { registrationStep: 'none' });
+          await showMainMenu(chatId, user.nickname);
+          break;
         case 'view_appeals':
           await showAppeals(chatId);
           break;
@@ -1140,9 +1143,6 @@ export function setupBot() {
           break;
         case 'support_contact':
           await showSupportContact(chatId);
-          break;
-        case 'duplicate_bot':
-          await startBotDuplication(chatId, user);
           break;
         case 'clan_menu':
           await showClanMenu(chatId, user);
@@ -1571,7 +1571,6 @@ async function showAdditionalMenu(chatId: number) {
     [{ text: 'Изменить пароль', callback_data: 'change_password' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
-    [{ text: 'Дублирование бота', callback_data: 'duplicate_bot' }],
     [{ text: 'Поддержка', url: 'https://t.me/cat10010' }]
   ];
 
@@ -2118,7 +2117,9 @@ Telegram ID: ${telegramId}
 Ошибка: ${errorMessage}
 Дата: ${new Date().toLocaleString('ru-RU')}`;
 
-    await bot.sendMessage(ADMIN_ID, adminMessage);
+    for (const adminId of ADMIN_IDS) {
+      await bot.sendMessage(adminId, adminMessage).catch(() => {});
+    }
     log(`Admin error notification sent: ${operation}`);
   } catch (error) {
     log(`Error sending admin error notification: ${error}`);
@@ -2129,7 +2130,9 @@ Telegram ID: ${telegramId}
 async function notifyAllAdmins(message: string, keyboard?: any) {
   try {
     const options = keyboard ? { reply_markup: keyboard } : {};
-    await bot.sendMessage(ADMIN_ID, message, options);
+    for (const adminId of ADMIN_IDS) {
+      await bot.sendMessage(adminId, message, options).catch(() => {});
+    }
     log(`Admin notification sent: ${message.substring(0, 50)}...`);
   } catch (error) {
     log(`Error sending admin notification: ${error}`);
@@ -2701,6 +2704,7 @@ async function showAdvertiseMenu(chatId: number, user: BotUser) {
       [{ text: 'Рекламировать чат', callback_data: 'advertise_chat' }],
       [{ text: 'Просмотр постов', callback_data: 'advertise_post_view' }],
       [{ text: 'Реклама реакций', callback_data: 'advertise_reaction' }],
+      [{ text: '❌ Отмена', callback_data: 'cancel_ad_creation' }],
       [{ text: 'Назад в главное меню', callback_data: 'back_to_main' }]
     ]
   };
@@ -2722,9 +2726,15 @@ async function startPostViewAd(chatId: number, user: BotUser) {
 
 Пример: @my_channel
 
-ВАЖНО: Не нужны права администратора. Просто отправьте ссылку на канал.`;
+ВАЖНО: Не нужны права администратора. Просто отправьте ссылку на канал.
 
-  await bot.sendMessage(chatId, postText);
+Если не хотите рекламировать - отправьте "отмена"`;
+
+  const keyboard = {
+    inline_keyboard: [[{ text: '❌ Отмена', callback_data: 'cancel_ad_creation' }]]
+  };
+
+  await bot.sendMessage(chatId, postText, { reply_markup: keyboard });
 }
 
 async function startChannelAd(chatId: number, user: BotUser) {
@@ -2740,9 +2750,15 @@ async function startChannelAd(chatId: number, user: BotUser) {
 • @channel_name
 • https://t.me/channel_name
 
-Пример: @my_channel`;
+Пример: @my_channel
 
-  await bot.sendMessage(chatId, channelText);
+Если не хотите рекламировать - отправьте "отмена"`;
+
+  const keyboard = {
+    inline_keyboard: [[{ text: '❌ Отмена', callback_data: 'cancel_ad_creation' }]]
+  };
+
+  await bot.sendMessage(chatId, channelText, { reply_markup: keyboard });
 }
 
 async function startChatAd(chatId: number, user: BotUser) {
@@ -2758,9 +2774,15 @@ async function startChatAd(chatId: number, user: BotUser) {
 • @chat_name
 • https://t.me/chat_name
 
-Пример: @my_chat`;
+Пример: @my_chat
 
-  await bot.sendMessage(chatId, chatText);
+Если не хотите рекламировать - отправьте "отмена"`;
+
+  const keyboard = {
+    inline_keyboard: [[{ text: '❌ Отмена', callback_data: 'cancel_ad_creation' }]]
+  };
+
+  await bot.sendMessage(chatId, chatText, { reply_markup: keyboard });
 }
 
 async function startReactionAd(chatId: number, user: BotUser) {
@@ -2777,6 +2799,7 @@ async function startReactionAd(chatId: number, user: BotUser) {
     inline_keyboard: [
       [{ text: 'Любая реакция', callback_data: 'reaction_type_1' }],
       [{ text: 'Реакция на фото', callback_data: 'reaction_type_2' }],
+      [{ text: '❌ Отмена', callback_data: 'cancel_ad_creation' }],
       [{ text: 'Назад', callback_data: 'back_to_advertise' }]
     ]
   };
