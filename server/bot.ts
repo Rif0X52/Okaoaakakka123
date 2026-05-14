@@ -3449,8 +3449,34 @@ async function checkPendingPenalties() {
                 penaltyApplied: true
               });
             }
+          } else {
+            // Second chance was used but user unsubscribed AGAIN - apply penalty immediately!
+            const currentHamsters = parseInt(user.hamsters || '0');
+            const penaltyAmount = parseInt(check.penaltyAmount);
+            const newBalance = Math.max(0, currentHamsters - penaltyAmount);
+
+            await storage.updateBotUser(user.id, {
+              hamsters: newBalance.toString()
+            });
+
+            await bot.sendMessage(user.telegramId,
+              `❌ ШТРАФ ПРИМЕНЁН ❌\n\n` +
+              `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n
+` +
+              `Списано ${penaltyAmount} хамяфков\n` +
+              `Текущий баланс: ${newBalance} хамяфков\n\n` +
+              `⚠️ Вы уже использовали второй шанс. Повторная отписка = штраф сразу!`
+            );
+
+            await notifyAdminPenalty(user.nickname || user.telegramId, user.telegramId, penaltyAmount.toString(), `Повторная отписка от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}`);
+
+            log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed AGAIN after using second chance)`);
+
+            await storage.updatePenaltyCheck(check.id, {
+              checked: true,
+              penaltyApplied: true
+            });
           }
-          // If secondChanceUsed is true, penalty was already handled
         }
         // If still subscribed within penalty period, continue monitoring
       }
