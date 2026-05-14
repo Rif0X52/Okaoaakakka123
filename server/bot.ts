@@ -1087,17 +1087,8 @@ export function setupBot() {
         case 'back_to_earn':
           await showEarnMenu(chatId, user);
           break;
-        case 'earn_channels':
-          await showEarnChannels(chatId, user);
-          break;
-        case 'earn_chats':
-          await showEarnChats(chatId, user);
-          break;
-        case 'earn_post_views':
-          await showEarnPostViews(chatId, user);
-          break;
-        case 'earn_reactions':
-          await showEarnReactions(chatId, user);
+        case 'check_hamyafka_subscription':
+          await checkHamyafkaSubscription(chatId, user);
           break;
         case 'back_to_main':
           await showMainMenu(chatId, user.nickname);
@@ -1137,6 +1128,9 @@ export function setupBot() {
           break;
         case 'additional_menu':
           await showAdditionalMenu(chatId);
+          break;
+        case 'manage_my_tasks':
+          await showManageTasksMenu(chatId, user);
           break;
         case 'show_commands':
           await showCommands(chatId, user);
@@ -1254,6 +1248,16 @@ export function setupBot() {
           // Handle task deletion cancellation
           else if (data.startsWith('cancel_delete_task_')) {
             await showMyTasks(chatId, user);
+          }
+          // Handle managed task type selection
+          else if (data.startsWith('manage_tasks_')) {
+            const type = data.replace('manage_tasks_', '');
+            await showManageTasksByType(chatId, user, type);
+          }
+          // Handle managed task deletion
+          else if (data.startsWith('delete_managed_')) {
+            const taskId = data.replace('delete_managed_', '');
+            await deleteManagedTask(chatId, user, taskId);
           }
           // Handle donate star options
           else if (data.startsWith('donate_')) {
@@ -1596,6 +1600,7 @@ async function showAdditionalMenu(chatId: number) {
 
   const buttons = [
     [{ text: 'Изменить никнейм', callback_data: 'change_nickname' }],
+    [{ text: 'Управление заданиями', callback_data: 'manage_my_tasks' }],
     [{ text: 'Команды', callback_data: 'show_commands' }],
     [{ text: 'Реф ссылка', callback_data: 'referral_link' }],
     [{ text: 'Поддержка', url: 'https://t.me/cat10010' }],
@@ -2177,19 +2182,12 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 async function showEarnMenu(chatId: number, user: BotUser) {
   const earnText = `Заработок хамяфков
 
-Выберите тип заданий:
-
-Каналы - подписывайтесь на каналы и получайте хамяфки
-Чаты - присоединяйтесь к чатам и зарабатывайте
-Просмотр постов - просматривайте посты за 100-500 хамяфков
-Реакции - ставьте реакции на посты за 600-1500 хамяфков`;
+Подпишитесь на канал @HamyafkaWR и получите награду!`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: 'Каналы', callback_data: 'earn_channels' }],
-      [{ text: 'Чаты', callback_data: 'earn_chats' }],
-      [{ text: 'Просмотр постов', callback_data: 'earn_post_views' }],
-      [{ text: 'Реакции', callback_data: 'earn_reactions' }],
+      [{ text: 'Подписаться на @HamyafkaWR', url: 'https://t.me/HamyafkaWR' }],
+      [{ text: 'Проверить подписку', callback_data: 'check_hamyafka_subscription' }],
       [{ text: 'Назад', callback_data: 'back_to_main' }]
     ]
   };
@@ -8720,5 +8718,248 @@ async function handleRoleConfiguration(chatId: number, userId: string, roleId: s
 async function showRoleConfigurationInChat(chatId: number, userId: string, roleId: string) {
   return await handleRoleConfiguration(chatId, userId, roleId);
 }
+
+// === NEW FEATURES ===
+
+// Check subscription to @HamyafkaWR and give reward
+async function checkHamyafkaSubscription(chatId: number, user: BotUser) {
+  try {
+    const subscriptionResult = await checkRealSubscription(user.telegramId, 'https://t.me/HamyafkaWR');
+
+    if (subscriptionResult.error) {
+      await bot.sendMessage(chatId, '⚠️ Ошибка проверки. Попробуйте снова позже.');
+      return;
+    }
+
+    if (!subscriptionResult.subscribed) {
+      await bot.sendMessage(chatId, '❌ Вы ещё не подписаны на @HamyafkaWR!\n\nПодпишитесь и потом нажмите "Проверить подписку".');
+      return;
+    }
+
+    // Check if user already got reward
+    const existingSub = await storage.getUserAdSubscriptions(user.id);
+    const alreadyRewarded = existingSub.find(s =>
+      s.taskId === 'hamyafka_wr'
+    );
+
+    if (alreadyRewarded?.rewardClaimed) {
+      await bot.sendMessage(chatId, '✅ Вы уже получили награду за подписку!');
+      return;
+    }
+
+    const rewardAmount = 500;
+
+    // Create subscription record
+    if (!alreadyRewarded) {
+      await storage.createAdSubscription({
+        userId: user.id,
+        taskId: 'hamyafka_wr',
+        isCompleted: true,
+        reward: rewardAmount.toString(),
+        rewardClaimed: true,
+        completedAt: new Date().toISOString()
+      });
+    } else {
+      await storage.updateAdSubscription(alreadyRewarded.id, {
+        rewardClaimed: true,
+        completedAt: new Date().toISOString()
+      });
+    }
+
+    await storage.addHamsters(user.id, rewardAmount);
+
+    await bot.sendMessage(chatId,
+      `✅ Подписка подтверждена!\n\n` +
+      `Награда: +${rewardAmount} хамяфков\n` +
+      `Текущий баланс: ${parseInt(user.hamsters || '0') + rewardAmount} хамяфков`
+    );
+  } catch (error) {
+    log(`Error checking HamyafkaWR subscription: ${error}`);
+    await bot.sendMessage(chatId, 'Произошла ошибка. Попробуйте снова.');
+  }
+}
+
+// Manage tasks menu - select task type
+async function showManageTasksMenu(chatId: number, user: BotUser) {
+  const menuText = `📁 Управление заданиями
+
+Выберите тип заданий:`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '📢 Каналы', callback_data: 'manage_tasks_channel' }],
+      [{ text: '💬 Чаты', callback_data: 'manage_tasks_chat' }],
+      [{ text: '👁 Просмотр постов', callback_data: 'manage_tasks_post_view' }],
+      [{ text: '👍 Реакции', callback_data: 'manage_tasks_reaction' }],
+      [{ text: '⬅️ Назад', callback_data: 'additional_menu' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, menuText, { reply_markup: keyboard });
+}
+
+// Show user's tasks by type with management options
+async function showManageTasksByType(chatId: number, user: BotUser, type: string) {
+  try {
+    const userTasks = await storage.getUserAdTasks(user.id);
+    const filteredTasks = userTasks.filter(t => t.type === type && t.isActive);
+
+    const typeLabels: Record<string, string> = {
+      channel: 'Каналы',
+      chat: 'Чаты',
+      post_view: 'Просмотр постов',
+      reaction: 'Реакции'
+    };
+
+    if (filteredTasks.length === 0) {
+      await bot.sendMessage(chatId,
+        `📁 ${typeLabels[type] || type}\n\nУ вас нет активных заданий этого типа.`,
+        { reply_markup: { inline_keyboard: [[{ text: '⬅️ Назад', callback_data: 'manage_my_tasks' }]] } }
+      );
+      return;
+    }
+
+    let text = `📁 Ваши задания: ${typeLabels[type] || type}\n\n`;
+    const buttons = [];
+
+    for (const task of filteredTasks) {
+      const got = parseInt(task.subscribersGot || '0');
+      const need = parseInt(task.subscribersNeeded || '0');
+      const remaining = need - got;
+      const isCompleted = remaining <= 0;
+
+      text += `📝 ${task.title}\n`;
+      text += `🔗 ${task.link}\n`;
+      text += `👥 Выполнено: ${got}/${need}\n`;
+      text += `💰 Осталось: ${task.remainingAmount} хамяфков\n`;
+      text += `📊 Статус: ${isCompleted ? '✅ Завершено' : '🔄 В процессе'}\n\n`;
+
+      if (!isCompleted) {
+        buttons.push([{
+          text: `🗑 Удалить "${task.title.substring(0, 20)}${task.title.length > 20 ? '...' : ''}"`,
+          callback_data: `delete_managed_${task.id}`
+        }]);
+      }
+    }
+
+    buttons.push([{ text: '⬅️ Назад', callback_data: 'manage_my_tasks' }]);
+
+    await bot.sendMessage(chatId, text, { reply_markup: { inline_keyboard: buttons } });
+  } catch (error) {
+    log(`Error showing managed tasks: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при загрузке заданий.');
+  }
+}
+
+// Delete a managed task with partial refund based on completions
+async function deleteManagedTask(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+
+    if (!task || task.creatorId !== user.id) {
+      await bot.sendMessage(chatId, 'Задание не найдено.');
+      return;
+    }
+
+    if (!task.isActive) {
+      await bot.sendMessage(chatId, '❌ Это задание уже удалено.');
+      return;
+    }
+
+    const got = parseInt(task.subscribersGot || '0');
+    const need = parseInt(task.subscribersNeeded || '0');
+    const rewardPer = parseInt(task.rewardPerSubscriber || '600');
+    const remaining = need - got;
+
+    if (remaining <= 0) {
+      await bot.sendMessage(chatId, '❌ Задание уже завершено, удаление невозможно.');
+      return;
+    }
+
+    const refundAmount = remaining * rewardPer;
+    const currentBalance = parseInt(user.hamsters || '0');
+    const newBalance = currentBalance + refundAmount;
+
+    await storage.updateBotUser(user.id, { hamsters: newBalance.toString() });
+    await storage.updateAdTask(taskId, { isActive: false });
+
+    await bot.sendMessage(chatId,
+      `✅ Задание удалено!\n\n` +
+      `📝 ${task.title}\n` +
+      `👥 Выполнено: ${got}/${need}\n` +
+      `💰 Возврат: ${refundAmount} хамяфков\n` +
+      `💳 Новый баланс: ${newBalance} хамяфков`
+    );
+
+    log(`Managed task deleted: ${task.title} by ${user.nickname}, refund: ${refundAmount}`);
+
+    // Return to task type list
+    setTimeout(() => showManageTasksByType(chatId, user, task.type), 2000);
+  } catch (error) {
+    log(`Error deleting managed task: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка при удалении задания.');
+  }
+}
+
+// Periodic check for active channel/chat tasks - delete if channel removed or username changed
+async function checkActiveTasksHealth() {
+  try {
+    const activeTasks = await storage.getActiveAdTasks();
+    const channelChatTasks = activeTasks.filter(t =>
+      (t.type === 'channel' || t.type === 'chat') && t.isActive
+    );
+
+    for (const task of channelChatTasks) {
+      try {
+        let chatUsername = task.link;
+        if (chatUsername.includes('t.me/')) {
+          chatUsername = '@' + chatUsername.split('t.me/')[1];
+        }
+
+        // Try to get chat info - if it fails, channel was deleted or username changed
+        const chatInfo = await bot.getChat(chatUsername);
+
+        // If we got chat info successfully, check if title matches
+        // If title changed drastically, the channel might have been repurposed
+        // (Skip this check as it's too aggressive)
+
+      } catch (error: any) {
+        // Chat not found - channel deleted or username changed
+        log(`Channel/chat not found for task ${task.title} (${task.id}). Deleting task.`);
+
+        const creator = await storage.getBotUser(task.creatorId);
+        if (creator) {
+          const got = parseInt(task.subscribersGot || '0');
+          const need = parseInt(task.subscribersNeeded || '0');
+          const rewardPer = parseInt(task.rewardPerSubscriber || '600');
+          const remaining = need - got;
+          const refundAmount = remaining * rewardPer;
+
+          const currentBalance = parseInt(creator.hamsters || '0');
+          const newBalance = currentBalance + refundAmount;
+
+          await storage.updateBotUser(creator.id, { hamsters: newBalance.toString() });
+
+          // Notify creator
+          await bot.sendMessage(creator.telegramId,
+            `⚠️ Ваше задание автоматически удалено!\n\n` +
+            `📝 ${task.title}\n` +
+            `Причина: канал/чат был удалён или сменил юзернейм\n\n` +
+            `💰 Возврат: ${refundAmount} хамяфков\n` +
+            `💳 Новый баланс: ${newBalance} хамяфков`
+          );
+        }
+
+        // Mark task as inactive
+        await storage.updateAdTask(task.id, { isActive: false });
+      }
+    }
+  } catch (error) {
+    log(`Error checking active tasks health: ${error}`);
+  }
+}
+
+// Start periodic health check (every 15 minutes)
+setInterval(checkActiveTasksHealth, 15 * 60 * 1000);
 
 export { bot };
