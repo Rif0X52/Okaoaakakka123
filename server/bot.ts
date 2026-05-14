@@ -1451,16 +1451,6 @@ async function handleNicknameInput(chatId: number, user: BotUser, nickname: stri
           );
         }
 
-        // Give bonus to new user too
-        const updatedUser = await storage.addHamsters(user.id, REFERRAL_BONUS);
-        if (updatedUser) {
-          await bot.sendMessage(chatId,
-            `🎉 Бонус за регистрацию по реферальной ссылке!\n\n` +
-            `Вы получили: ${REFERRAL_BONUS} хамяфков!\n` +
-            `💵 Ваш баланс: ${updatedUser.hamsters || '0'}`
-          );
-        }
-
         // Notify admin
         if (referrer) {
           await notifyAdminReferralBonus(referrer, user);
