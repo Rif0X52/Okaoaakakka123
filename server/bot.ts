@@ -796,16 +796,16 @@ export function setupBot() {
           await showEarnMenu(chatId, user);
           break;
         case 'earn_channels':
-          await showEarnEmpty(chatId, user, 'Каналы', 'channel');
+          await showEarnChannels(chatId, user);
           break;
         case 'earn_chats':
-          await showEarnEmpty(chatId, user, 'Чаты', 'chat');
+          await showEarnChats(chatId, user);
           break;
         case 'earn_post_views':
-          await showEarnEmpty(chatId, user, 'Просмотр постов', 'post_view');
+          await showEarnPostViews(chatId, user);
           break;
         case 'earn_reactions':
-          await showEarnEmpty(chatId, user, 'Реакции', 'reaction');
+          await showEarnReactions(chatId, user);
           break;
         case 'back_to_main':
           await showMainMenu(chatId, user.nickname);
@@ -1917,35 +1917,6 @@ async function showEarnMenu(chatId: number, user: BotUser) {
   };
 
   await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
-}
-
-async function showEarnEmpty(chatId: number, user: BotUser, typeLabel: string, type: string) {
-  const emptyTexts: Record<string, string> = {
-    channel: `Подписка на каналы
-
-Пока нет доступных каналов для заработка.
-Заходите позже!`,
-    chat: `Присоединение к чатам
-
-Пока нет доступных чатов для заработка.
-Заходите позже!`,
-    post_view: `Просмотр постов
-
-Пока нет доступных заданий на просмотр.
-Заходите позже!`,
-    reaction: `Реакции на посты
-
-Пока нет доступных заданий на реакции.
-Заходите позже!`
-  };
-
-  const keyboard = {
-    inline_keyboard: [
-      [{ text: '⬅️ Назад к заработку', callback_data: 'back_to_earn' }]
-    ]
-  };
-
-  await bot.sendMessage(chatId, emptyTexts[type] || `${typeLabel}\n\nПока нет доступных заданий.`, { reply_markup: keyboard });
 }
 
 async function showEarnChannels(chatId: number, user: BotUser) {
