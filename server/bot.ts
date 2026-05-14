@@ -295,15 +295,13 @@ async function handleDuplicatedBotCallback(dupBot: TelegramBot, query: any) {
     return;
   }
 
-  // Earn menu
+  // Earn menu - simplified to only @HamyafkaWR
   if (data === 'earn_menu') {
-    const earnText = `Заработок хамяфков\n\nВыберите тип заданий:`;
+    const earnText = `Заработок хамяфков\n\nПодпишитесь на @HamyafkaWR и получите награду!`;
     const keyboard = {
       inline_keyboard: [
-        [{ text: '📢 Каналы', callback_data: 'earn_channels' }],
-        [{ text: '💬 Чаты', callback_data: 'earn_chats' }],
-        [{ text: '👁 Просмотр постов', callback_data: 'earn_post_views' }],
-        [{ text: '👍 Реакции', callback_data: 'earn_reactions' }],
+        [{ text: 'Подписаться на @HamyafkaWR', url: 'https://t.me/HamyafkaWR' }],
+        [{ text: 'Проверить подписку', callback_data: 'check_dup_hamyafka' }],
         [{ text: '◀️ Назад', callback_data: 'back_to_main' }]
       ]
     };
@@ -311,21 +309,11 @@ async function handleDuplicatedBotCallback(dupBot: TelegramBot, query: any) {
     return;
   }
 
-  // Earn types - simplified responses
-  if (data === 'earn_channels') {
-    await dupBot.sendMessage(chatId, `Подписка на каналы - скоро будет доступно!`);
-    return;
-  }
-  if (data === 'earn_chats') {
-    await dupBot.sendMessage(chatId, `Присоединение к чатам - скоро будет доступно!`);
-    return;
-  }
-  if (data === 'earn_post_views') {
-    await dupBot.sendMessage(chatId, `Просмотр постов - скоро будет доступно!`);
-    return;
-  }
-  if (data === 'earn_reactions') {
-    await dupBot.sendMessage(chatId, `Реакции на посты - скоро будет доступно!`);
+  // Check HamyafkaWR subscription in duplicated bot
+  if (data === 'check_dup_hamyafka') {
+    const user = await storage.getBotUserByTelegramId(telegramId);
+    if (!user) return;
+    await dupBot.sendMessage(chatId, 'Проверка подписки... Попробуйте основной бот @HamyafkaWRBot.');
     return;
   }
 
@@ -1258,6 +1246,11 @@ export function setupBot() {
           else if (data.startsWith('delete_managed_')) {
             const taskId = data.replace('delete_managed_', '');
             await deleteManagedTask(chatId, user, taskId);
+          }
+          // Handle resubscribe after penalty warning
+          else if (data.startsWith('resubscribe_')) {
+            const taskId = data.replace('resubscribe_', '');
+            await handleResubscribe(chatId, user, taskId);
           }
           // Handle donate star options
           else if (data.startsWith('donate_')) {
@@ -3673,34 +3666,60 @@ async function checkPendingPenalties() {
         }
 
         if (!subscriptionResult.subscribed) {
-          // User actually unsubscribed within penalty period - apply penalty immediately
-          const currentHamsters = parseInt(user.hamsters || '0');
-          const penaltyAmount = parseInt(check.penaltyAmount);
-          const newBalance = Math.max(0, currentHamsters - penaltyAmount);
+          // User unsubscribed within penalty period
+          // Check if second chance was already offered
+          if (!check.secondChanceOffered) {
+            // First time detecting unsubscription - offer second chance
+            await storage.updatePenaltyCheck(check.id, {
+              secondChanceOffered: true
+            });
 
-          await storage.updateBotUser(user.id, {
-            hamsters: newBalance.toString()
-          });
+            const resubscribeKeyboard = {
+              inline_keyboard: [
+                [{ text: '✅ Подписаться обратно', callback_data: `resubscribe_${check.taskId}` }]
+              ]
+            };
 
-          // Notify user about penalty
-          await bot.sendMessage(user.telegramId,
-            `❌ ШТРАФ ПРИМЕНЕН ❌\n\n` +
-            `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
-            `Списано ${penaltyAmount} хамяфков\n` +
-            `Текущий баланс: ${newBalance} хамяфков\n\n` +
-            `⚠️ Не отписывайтесь в течение 7 дней после получения награды!`
-          );
+            await bot.sendMessage(user.telegramId,
+              `⚠️ ВЫ ОТПИСАЛИСЬ!\n\n` +
+              `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
+              `Если вы не подпишетесь обратно до конца 7-дневного срока, с вас будет списано ${check.penaltyAmount} хамяфков!\n\n` +
+              `👉 Подпишитесь обратно — и штрафа не будет!`,
+              { reply_markup: resubscribeKeyboard }
+            );
 
-          // Notify admin about penalty
-          await notifyAdminPenalty(user.nickname || user.telegramId, user.telegramId, penaltyAmount.toString(), `Отписка от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}`);
+            log(`Second chance offered to user ${user.nickname} for task ${task.title}`);
+          } else if (!check.secondChanceUsed) {
+            // Second chance offered but not used - check if period expired
+            if (now >= checkDate) {
+              // 7 days expired - apply penalty
+              const currentHamsters = parseInt(user.hamsters || '0');
+              const penaltyAmount = parseInt(check.penaltyAmount);
+              const newBalance = Math.max(0, currentHamsters - penaltyAmount);
 
-          log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 7 days)`);
+              await storage.updateBotUser(user.id, {
+                hamsters: newBalance.toString()
+              });
 
-          // Mark as penalty applied and completed
-          await storage.updatePenaltyCheck(check.id, {
-            checked: true,
-            penaltyApplied: true
-          });
+              await bot.sendMessage(user.telegramId,
+                `❌ ШТРАФ ПРИМЕНЁН ❌\n\n` +
+                `Вы отписались от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}\n\n` +
+                `Списано ${penaltyAmount} хамяфков\n` +
+                `Текущий баланс: ${newBalance} хамяфков\n\n` +
+                `⚠️ Не отписывайтесь в течение 7 дней после получения награды!`
+              );
+
+              await notifyAdminPenalty(user.nickname || user.telegramId, user.telegramId, penaltyAmount.toString(), `Отписка от ${task.type === 'channel' ? 'канала' : 'чата'}: ${task.title}`);
+
+              log(`Penalty applied: ${penaltyAmount} hamsters deducted from user ${user.nickname} for task ${task.title} (unsubscribed within 7 days, no resubscribe)`);
+
+              await storage.updatePenaltyCheck(check.id, {
+                checked: true,
+                penaltyApplied: true
+              });
+            }
+          }
+          // If secondChanceUsed is true, penalty was already handled
         }
         // If still subscribed within penalty period, continue monitoring
       }
@@ -8956,6 +8975,49 @@ async function checkActiveTasksHealth() {
     }
   } catch (error) {
     log(`Error checking active tasks health: ${error}`);
+  }
+}
+
+// Handle resubscribe after penalty warning
+async function handleResubscribe(chatId: number, user: BotUser, taskId: string) {
+  try {
+    const task = await storage.getAdTask(taskId);
+    if (!task) {
+      await bot.sendMessage(chatId, 'Задание не найдено.');
+      return;
+    }
+
+    // Check if user is actually subscribed again
+    const subscriptionResult = await checkRealSubscription(user.telegramId, task.link);
+
+    if (!subscriptionResult.subscribed) {
+      await bot.sendMessage(chatId,
+        `❌ Вы ещё не подписаны!\n\n` +
+        `Подпишитесь на ${task.type === 'channel' ? 'канал' : 'чат'} ${task.title} и нажмите кнопку снова.\n\n` +
+        `Иначе к концу 7-дневного срока будет штраф!`
+      );
+      return;
+    }
+
+    // User resubscribed! Mark second chance as used
+    const penaltyCheck = await storage.getPenaltyCheckByUserAndTask(user.id, taskId);
+    if (penaltyCheck) {
+      await storage.updatePenaltyCheck(penaltyCheck.id, {
+        secondChanceUsed: true
+      });
+    }
+
+    await bot.sendMessage(chatId,
+      `✅ ОТЛИЧНО!\n\n` +
+      `Вы снова подписаны на ${task.type === 'channel' ? 'канал' : 'чат'}: ${task.title}\n\n` +
+      `Штраф отменён! 🎉\n` +
+      `Спасибо, что остались с нами! 💖`
+    );
+
+    log(`User ${user.nickname} resubscribed to ${task.title}, penalty cancelled`);
+  } catch (error) {
+    log(`Error handling resubscribe: ${error}`);
+    await bot.sendMessage(chatId, 'Ошибка. Попробуйте снова.');
   }
 }
 
