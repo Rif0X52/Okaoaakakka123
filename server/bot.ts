@@ -7,7 +7,7 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { notifyAdminError as notifyError, notifyAdminTaskCreated, notifyAdminUserRegistered, notifyAdminClanCreated, notifyAdminClanDeleted, notifyAdminPenalty } from './notifications';
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '7835836644:AAGbTQg8B6tRyW4OHJSD04CRamiLz90XDKY';
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8209169673:AAHPACEk6ftCHfSR_oDggmB_6yOPIWMfiN4';
 const ADMIN_ID = '5286005736'; // Admin Telegram ID
 
 // Bonus system constants
@@ -236,13 +236,161 @@ async function handleDuplicatedBotCallback(dupBot: TelegramBot, query: any) {
   const user = await storage.getBotUserByTelegramId(telegramId);
   if (!user) return;
 
-  // Handle basic callbacks
-  if (data === 'main_menu') {
+  // Main menu
+  if (data === 'main_menu' || data === 'back_to_main') {
     await showMainMenuForBot(dupBot, chatId, user);
-  } else if (data === 'profile') {
-    await showProfileForBot(dupBot, chatId, user);
+    return;
   }
-  // Add more callback handlers as needed
+
+  // Profile
+  if (data === 'profile') {
+    const bonusStatus = await getBonusStatus(user.telegramId);
+    let profileText = `Профиль\n\n`;
+    profileText += `Никнейм: ${user.nickname}\n`;
+    profileText += `ID: ${user.telegramId}\n`;
+    profileText += `Хамяфки: ${user.hamsters || '0'}\n`;
+    profileText += `Личная армия: ${user.armyHamsters || '0'}\n\n`;
+    profileText += `Бонус: ${bonusStatus.available ? 'Доступен!' : bonusStatus.timeLeft}\n`;
+    profileText += `Зарегистрирован: ${user.isRegistered ? 'Да' : 'Нет'}`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '🎁 Бонус', callback_data: 'bonus' }],
+        [{ text: '💸 Перевод', callback_data: 'transfer' }],
+        [{ text: '➡️ Дублирование бота', callback_data: 'bot_duplication' }],
+        [{ text: '◀️ Назад', callback_data: 'back_to_main' }]
+      ]
+    };
+    await dupBot.sendMessage(chatId, profileText, { reply_markup: keyboard });
+    return;
+  }
+
+  // Bonus
+  if (data === 'bonus') {
+    const bonusStatus = await getBonusStatus(telegramId);
+    if (!bonusStatus.available) {
+      await dupBot.sendMessage(chatId, `❌ Бонус недоступен!\nОсталось: ${bonusStatus.timeLeft}`);
+      return;
+    }
+    const current = safeParseInt(user.hamsters);
+    const newBal = current + BONUS_AMOUNT;
+    await storage.updateBotUser(user.id, { hamsters: newBal.toString(), lastBonusClaim: Date.now().toString() });
+    await dupBot.sendMessage(chatId, `🎉 БОНУС ПОЛУЧЕН!\nПолучено: ${BONUS_AMOUNT} хамяфков\n💵 Новый баланс: ${newBal}`);
+    return;
+  }
+
+  // Transfer
+  if (data === 'transfer') {
+    await dupBot.sendMessage(chatId, `💸 Перевод хамяфков\n\nИспользуйте: х + сумма (ответом на сообщение пользователя)\nНапример: х 100`);
+    return;
+  }
+
+  // Bot duplication
+  if (data === 'bot_duplication') {
+    await dupBot.sendMessage(chatId,
+      `➡️ Дублирование бота\n\n` +
+      `Отправьте токен вашего бота (получен у @BotFather):\n\n` +
+      `Бот будет работать как клон этого!`
+    );
+    await storage.updateBotUser(user.id, { registrationStep: 'awaiting_bot_token' });
+    return;
+  }
+
+  // Earn menu
+  if (data === 'earn_menu') {
+    const earnText = `Заработок хамяфков\n\nВыберите тип заданий:`;
+    const keyboard = {
+      inline_keyboard: [
+        [{ text: '📢 Каналы', callback_data: 'earn_channels' }],
+        [{ text: '💬 Чаты', callback_data: 'earn_chats' }],
+        [{ text: '👁 Просмотр постов', callback_data: 'earn_post_views' }],
+        [{ text: '👍 Реакции', callback_data: 'earn_reactions' }],
+        [{ text: '◀️ Назад', callback_data: 'back_to_main' }]
+      ]
+    };
+    await dupBot.sendMessage(chatId, earnText, { reply_markup: keyboard });
+    return;
+  }
+
+  // Earn types - simplified responses
+  if (data === 'earn_channels') {
+    await dupBot.sendMessage(chatId, `Подписка на каналы - скоро будет доступно!`);
+    return;
+  }
+  if (data === 'earn_chats') {
+    await dupBot.sendMessage(chatId, `Присоединение к чатам - скоро будет доступно!`);
+    return;
+  }
+  if (data === 'earn_post_views') {
+    await dupBot.sendMessage(chatId, `Просмотр постов - скоро будет доступно!`);
+    return;
+  }
+  if (data === 'earn_reactions') {
+    await dupBot.sendMessage(chatId, `Реакции на посты - скоро будет доступно!`);
+    return;
+  }
+
+  // Clan menu
+  if (data === 'clan_menu') {
+    const userClan = await storage.getUserClan(user.id);
+    if (userClan) {
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: '🏰 Мой клан', callback_data: 'my_clan' }],
+          [{ text: '📊 Статистика', callback_data: 'clan_stats' }],
+          [{ text: '🛡 Пожертвовать армию', callback_data: 'clan_shop' }],
+          [{ text: '◀️ Назад', callback_data: 'back_to_main' }]
+        ]
+      };
+      await dupBot.sendMessage(chatId, `Система кланов\n\nВы состоите в клане "${userClan.name}"`, { reply_markup: keyboard });
+    } else {
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: '🎯 Создать клан', callback_data: 'create_clan' }],
+          [{ text: '🔍 Найти клан', callback_data: 'find_clan' }],
+          [{ text: '🏆 Рейтинг', callback_data: 'clan_rating' }],
+          [{ text: '◀️ Назад', callback_data: 'back_to_main' }]
+        ]
+      };
+      await dupBot.sendMessage(chatId, `Система кланов\n\nВы не состоите ни в одном клане.`, { reply_markup: keyboard });
+    }
+    return;
+  }
+
+  // Clan actions - simplified
+  if (data === 'my_clan') {
+    const userClan = await storage.getUserClan(user.id);
+    if (userClan) {
+      await dupBot.sendMessage(chatId, `Клан: ${userClan.name}\nУчастников: ${userClan.members?.length || 0}\nКазна: ${userClan.treasury || '0'} хамяфков\nАрмия: ${userClan.army || '0'}`);
+    }
+    return;
+  }
+  if (data === 'clan_stats') {
+    await dupBot.sendMessage(chatId, `Статистика кланов - скоро будет доступна!`);
+    return;
+  }
+  if (data === 'clan_shop') {
+    await dupBot.sendMessage(chatId, `Пожертвование армии - скоро будет доступно!`);
+    return;
+  }
+  if (data === 'create_clan') {
+    await dupBot.sendMessage(chatId, `Создание клана - используйте основной бот для этой функции.`);
+    return;
+  }
+  if (data === 'find_clan') {
+    await dupBot.sendMessage(chatId, `Поиск клана - используйте основной бот для этой функции.`);
+    return;
+  }
+  if (data === 'clan_rating') {
+    await dupBot.sendMessage(chatId, `Рейтинг кланов - скоро будет доступен!`);
+    return;
+  }
+
+  // Advertise menu
+  if (data === 'advertise_menu' || data === 'advertise_channel' || data === 'advertise_chat' || data === 'advertise_post_view' || data === 'advertise_reaction') {
+    await dupBot.sendMessage(chatId, `Реклама - используйте основной бот для этой функции.`);
+    return;
+  }
 }
 
 // Show main menu for duplicated bot
@@ -262,8 +410,9 @@ async function showMainMenuForBot(dupBot: TelegramBot, chatId: number, user: any
   );
 }
 
-// Register all bot handlers for a given bot instance
-function registerBotHandlers(currentBot: TelegramBot) {
+// Bot message handlers
+export function setupBot() {
+  log('Setting up Telegram bot...');
 
   // Handle admin commands
   bot.onText(/\/admin_give_hamsters (\d+) (.+)/, async (msg, match) => {
