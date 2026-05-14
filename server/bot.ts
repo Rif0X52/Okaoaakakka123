@@ -795,8 +795,17 @@ export function setupBot() {
         case 'back_to_earn':
           await showEarnMenu(chatId, user);
           break;
-        case 'check_hamyafka_subscription':
-          await checkHamyafkaSubscription(chatId, user);
+        case 'earn_channels':
+          await showEarnEmpty(chatId, user, 'Каналы', 'channel');
+          break;
+        case 'earn_chats':
+          await showEarnEmpty(chatId, user, 'Чаты', 'chat');
+          break;
+        case 'earn_post_views':
+          await showEarnEmpty(chatId, user, 'Просмотр постов', 'post_view');
+          break;
+        case 'earn_reactions':
+          await showEarnEmpty(chatId, user, 'Реакции', 'reaction');
           break;
         case 'back_to_main':
           await showMainMenu(chatId, user.nickname);
@@ -1895,17 +1904,48 @@ async function notifyAdminReferralBonus(referrer: BotUser, newUser: BotUser) {
 async function showEarnMenu(chatId: number, user: BotUser) {
   const earnText = `Заработок хамяфков
 
-Подпишитесь на канал @HamyafkaWR и получите награду!`;
+Выберите тип заданий:`;
 
   const keyboard = {
     inline_keyboard: [
-      [{ text: 'Подписаться на @HamyafkaWR', url: 'https://t.me/HamyafkaWR' }],
-      [{ text: 'Проверить подписку', callback_data: 'check_hamyafka_subscription' }],
-      [{ text: 'Назад', callback_data: 'back_to_main' }]
+      [{ text: '📢 Каналы', callback_data: 'earn_channels' }],
+      [{ text: '💬 Чаты', callback_data: 'earn_chats' }],
+      [{ text: '👁 Просмотр постов', callback_data: 'earn_post_views' }],
+      [{ text: '👍 Реакции', callback_data: 'earn_reactions' }],
+      [{ text: '⬅️ Назад', callback_data: 'back_to_main' }]
     ]
   };
 
   await bot.sendMessage(chatId, earnText, { reply_markup: keyboard });
+}
+
+async function showEarnEmpty(chatId: number, user: BotUser, typeLabel: string, type: string) {
+  const emptyTexts: Record<string, string> = {
+    channel: `Подписка на каналы
+
+Пока нет доступных каналов для заработка.
+Заходите позже!`,
+    chat: `Присоединение к чатам
+
+Пока нет доступных чатов для заработка.
+Заходите позже!`,
+    post_view: `Просмотр постов
+
+Пока нет доступных заданий на просмотр.
+Заходите позже!`,
+    reaction: `Реакции на посты
+
+Пока нет доступных заданий на реакции.
+Заходите позже!`
+  };
+
+  const keyboard = {
+    inline_keyboard: [
+      [{ text: '⬅️ Назад к заработку', callback_data: 'back_to_earn' }]
+    ]
+  };
+
+  await bot.sendMessage(chatId, emptyTexts[type] || `${typeLabel}\n\nПока нет доступных заданий.`, { reply_markup: keyboard });
 }
 
 async function showEarnChannels(chatId: number, user: BotUser) {
