@@ -3523,6 +3523,30 @@ async function notifyAdminReactionProofReview(adminUser: BotUser, task: any, pro
   }
 }
 
+// Check if chat is a channel or group
+async function checkChatType(link: string): Promise<{ type: string | null; error: string | null }> {
+  try {
+    let chatUsername = link;
+    if (chatUsername.includes('t.me/')) {
+      chatUsername = '@' + chatUsername.split('t.me/')[1];
+    }
+
+    const chatInfo = await bot.getChat(chatUsername);
+    const chatType = chatInfo.type;
+
+    if (chatType === 'channel') {
+      return { type: 'channel', error: null };
+    } else if (chatType === 'group' || chatType === 'supergroup') {
+      return { type: 'chat', error: null };
+    } else {
+      return { type: 'private', error: null };
+    }
+  } catch (error: any) {
+    log(`Error checking chat type: ${error}`);
+    return { type: null, error: 'Не удалось проверить тип чата' };
+  }
+}
+
 // Real subscription check function
 async function checkBotAdminRights(link: string): Promise<{ isAdmin: boolean; error: boolean; message?: string }> {
   try {
@@ -8224,6 +8248,13 @@ async function handleChannelAdInput(chatId: number, user: BotUser, text: string)
     return;
   }
 
+  // Check if it's actually a channel
+  const typeCheck = await checkChatType(text);
+  if (typeCheck.type !== 'channel') {
+    await bot.sendMessage(chatId, `❌ Это не канал!\n\nДля рекламы канала отправьте ссылку на канал, а не чат.`);
+    return;
+  }
+
   const title = extractTitleFromLink(text);
 
   await storage.updateBotUser(user.id, {
@@ -8264,6 +8295,13 @@ async function handleChatAdInput(chatId: number, user: BotUser, text: string) {
 1. Добавьте бота в ваш чат
 2. Сделайте его администратором
 3. Попробуйте снова`);
+    return;
+  }
+
+  // Check if it's actually a chat (group/supergroup)
+  const typeCheck = await checkChatType(text);
+  if (typeCheck.type !== 'chat') {
+    await bot.sendMessage(chatId, `❌ Это не чат!\n\nДля рекламы чата отправьте ссылку на чат, а не канал.`);
     return;
   }
 
