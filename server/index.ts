@@ -1,7 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-import { setupBot, startDuplicatedBotInstance } from "./bot";
+import { setupBot } from "./bot";
 import { storage } from "./storage";
 
 const app = express();
@@ -38,26 +38,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// Setup duplicated bots
-async function setupDuplicatedBots() {
-  try {
-    const duplicatedBots = await storage.getAllDuplicatedBots();
-
-    if (duplicatedBots.length === 0) {
-      log('No duplicated bots found');
-      return;
-    }
-
-    log(`Found ${duplicatedBots.length} duplicated bot(s)`);
-
-    for (const botData of duplicatedBots) {
-      await startDuplicatedBotInstance(botData.token, botData.botUsername);
-    }
-  } catch (error) {
-    log(`Error setting up duplicated bots: ${error}`);
-  }
-}
-
 (async () => {
   const server = await registerRoutes(app);
 
@@ -80,9 +60,6 @@ async function setupDuplicatedBots() {
 
   // Setup main Telegram bot
   setupBot();
-
-  // Setup duplicated bots
-  await setupDuplicatedBots();
 
   const PORT = 5000;
   server.listen(PORT, "0.0.0.0", () => {
