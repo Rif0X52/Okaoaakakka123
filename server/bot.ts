@@ -1434,6 +1434,43 @@ async function handleNicknameInput(chatId: number, user: BotUser, nickname: stri
     registrationStep: 'none'
   });
 
+  // Check if user was referred and give bonus
+  if (user.referredBy) {
+    try {
+      const referrer = await storage.getBotUser(user.referredBy);
+      if (referrer) {
+        const REFERRAL_BONUS = 15000;
+        // Give bonus to referrer
+        const updatedReferrer = await storage.addHamsters(referrer.id, REFERRAL_BONUS);
+        if (updatedReferrer) {
+          await bot.sendMessage(referrer.telegramId,
+            `🎉 У вас новый реферал!\n\n` +
+            `Пользователь: ${nickname}\n` +
+            `Вы получили: ${REFERRAL_BONUS} хамяфков!\n` +
+            `💵 Ваш баланс: ${updatedReferrer.hamsters || '0'}`
+          );
+        }
+
+        // Give bonus to new user too
+        const updatedUser = await storage.addHamsters(user.id, REFERRAL_BONUS);
+        if (updatedUser) {
+          await bot.sendMessage(chatId,
+            `🎉 Бонус за регистрацию по реферальной ссылке!\n\n` +
+            `Вы получили: ${REFERRAL_BONUS} хамяфков!\n` +
+            `💵 Ваш баланс: ${updatedUser.hamsters || '0'}`
+          );
+        }
+
+        // Notify admin
+        if (referrer) {
+          await notifyAdminReferralBonus(referrer, user);
+        }
+      }
+    } catch (error) {
+      log(`Error processing referral bonus: ${error}`);
+    }
+  }
+
   await bot.sendMessage(chatId, `✅ Аккаунт создан!
 
 Никнейм: ${nickname}
