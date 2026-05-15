@@ -33,6 +33,8 @@ export interface IStorage {
   getUserArmyHamsters(userId: string): Promise<string | null>;
   addUserArmyHamsters(userId: string, amount: number): Promise<void>;
   getBotUserByReferralCode(code: string): Promise<BotUser | null>;
+  getTopHamsters(limit: number): Promise<BotUser[]>;
+  getTopArmyHamsters(limit: number): Promise<BotUser[]>;
   generateReferralCode(userId: string): Promise<string | null>;
 
   createAdTask(task: InsertAdTask): Promise<AdTask>;
@@ -57,6 +59,7 @@ export interface IStorage {
   getMessage(id: string): Promise<Message | undefined>;
   getMessagesByChat(telegramChatId: string): Promise<Message[]>;
   getRecentMessages(telegramChatId: string, limit?: number): Promise<Message[]>;
+  getChatActiveUserIds(telegramChatId: string): Promise<string[]>;
   createMessage(message: InsertMessage): Promise<Message>;
 
   createChat(chat: InsertChat): Promise<Chat>;
@@ -343,6 +346,20 @@ export class MongoStorage implements IStorage {
   async getBotUserByReferralCode(code: string): Promise<BotUser | null> {
     return await this.botUsersCol.findOne({ referralCode: code }) || null;
   }
+  async getTopHamsters(limit: number): Promise<BotUser[]> {
+    return this.botUsersCol
+      .find({ isRegistered: true })
+      .sort({ hamsters: -1 })
+      .limit(limit)
+      .toArray();
+  }
+  async getTopArmyHamsters(limit: number): Promise<BotUser[]> {
+    return this.botUsersCol
+      .find({ isRegistered: true })
+      .sort({ armyHamsters: -1 })
+      .limit(limit)
+      .toArray();
+  }
   async generateReferralCode(userId: string): Promise<string | null> {
     const user = await this.getBotUser(userId);
     if (!user) return null;
@@ -465,6 +482,13 @@ export class MongoStorage implements IStorage {
   }
   async getRecentMessages(telegramChatId: string, limit: number = 50): Promise<Message[]> {
     return this.messagesCol.find({ telegramChatId }).sort({ createdAt: -1 }).limit(limit).toArray().then(arr => arr.reverse());
+  }
+  async getChatActiveUserIds(telegramChatId: string): Promise<string[]> {
+    const result = await this.messagesCol.aggregate([
+      { $match: { telegramChatId } },
+      { $group: { _id: '$telegramUserId' } }
+    ]).toArray();
+    return result.map(r => r._id).filter(Boolean);
   }
   async createMessage(insertMessage: InsertMessage): Promise<Message> {
     const msg: Message = {
@@ -606,8 +630,8 @@ export class MongoStorage implements IStorage {
       channelId: task.photoFileId || task.channelName || null,
       messageId: task.messageId || null,
       postMessage: task.messageLink || null,
-      reactionType: null,
-      reactionPhoto: null
+      reactionType: task.reactionType ?? 1,
+      reactionPhoto: task.photoFileId || null
     };
     await this.adTasksCol.insertOne(adTask);
     try {
@@ -619,10 +643,12 @@ export class MongoStorage implements IStorage {
   async getReactionTask(id: string): Promise<any | null> {
     const task = await this.adTasksCol.findOne({ id, type: 'reaction' });
     if (!task) return null;
+    const taskType = task.reactionType ?? (task.channelId && !task.link ? 2 : 1);
     return {
       id: task.id, creatorId: task.creatorId,
-      type: task.channelId && !task.link ? 2 : 1,
-      photoFileId: task.channelId,
+      reactionType: taskType,
+      photoFileId: task.reactionPhoto || task.channelId,
+      messageLink: task.postMessage || task.link,
       pricePerReaction: task.rewardPerSubscriber,
       reactionsNeeded: task.subscribersNeeded,
       reactionsGot: task.subscribersGot,
@@ -646,9 +672,9 @@ export class MongoStorage implements IStorage {
     const tasks = await this.adTasksCol.find(filter).toArray();
     return tasks.filter(t => safeParseInt(t.subscribersNeeded) - safeParseInt(t.subscribersGot) > 0 && safeParseInt(t.remainingAmount) > 0).map(task => ({
       id: task.id, creatorId: task.creatorId,
-      type: task.channelId && !task.link ? 2 : 1,
-      messageLink: task.link || task.postMessage,
-      photoFileId: task.channelId && !task.link ? task.channelId : null,
+      reactionType: task.reactionType ?? (task.channelId && !task.link ? 2 : 1),
+      messageLink: task.postMessage || task.link,
+      photoFileId: task.reactionPhoto || (task.channelId && !task.link ? task.channelId : null),
       channelName: task.channelId,
       messageId: task.messageId,
       pricePerReaction: task.rewardPerSubscriber,

@@ -13,6 +13,18 @@ Telegram bot for creating a dynamic social ecosystem with clan system, user acti
 
 ## Recent Changes (May 15, 2026)
 
+### Top Commands
+- **Group Chat Top**: `\u0442\u043e\u043f` \u2014 top-100 by hamster balance in current chat; `\u0442\u043e\u043f \u0430\u0440\u043c\u0438\u0438` \u2014 top-100 by army in current chat
+- **Private Chat Global Top**: `\u0442\u043e\u043f` \u2014 global top-100 by hamsters; `\u0442\u043e\u043f \u0430\u0440\u043c\u0438\u0438` \u2014 global top-100 by army
+
+### Reaction Advertising System (Full Implementation)
+- **Advertiser flow**: \ud83d\udce2 \u0420\u0435\u043a\u043b\u0430\u043c\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u2192 \u2728 \u0420\u0435\u0430\u043a\u0446\u0438\u0438 \u2192 choose type (\ud83d\udc4d Positive / \ud83d\uddbc Custom photo) \u2192 set price (500-2000) \u2192 set count \u2192 funds reserved immediately
+- **Performer flow**: \ud83d\udcb0 \u0417\u0430\u0440\u0430\u0431\u0430\u0442\u043e\u043a \u2192 \u2728 \u0420\u0435\u0430\u043a\u0446\u0438\u0438 \u2192 choose type \u2192 sorted by price (highest first), 8 per page with pagination \u2192 submit screenshot proof
+- **Review flow**: Advertiser gets photo with \u2705/\u274c buttons; auto-approve after 24h if no response
+- **Appeal system**: Performer can appeal rejection \u2192 admin decides \u2192 advertiser charged even if balance is low (can go negative)
+- **Anti-fraud**: Same user cannot complete the same task twice
+- **Funds reserved**: Full amount deducted from advertiser balance on task creation; charged per approved submission
+
 ### Promo Code System
 - **Promo code #hamyafka**:
   - 5000 hamsters reward for using promo code
