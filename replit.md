@@ -11,6 +11,26 @@ Telegram bot for creating a dynamic social ecosystem with clan system, user acti
 - Flexible reward and penalty mechanism
 - Administrative notification system
 
+## Recent Changes (May 15, 2026)
+
+### Promo Code System
+- **Promo code #hamyafka**:
+  - 5000 hamsters reward for using promo code
+  - Subscription check required: user must be subscribed to @hamyafka_HOBOCTN channel
+  - One-time claim per user (tracked via `claimedPromo` field in MongoDB)
+  - Works in both private chats and group chats
+
+### Extended Hamster Transfer System
+- **Transfer by Nickname**: `х Nickname 100` 
+- **Transfer by Telegram ID**: `х 7708189417 100`
+- Existing reply-to-message transfer still works
+- All transfers check sender balance, minimum 10 hamsters, and notify both parties
+
+### MongoDB Migration (May 2026)
+- All user data migrated from JSON file storage to MongoDB cloud database
+- 112 users preserved with balances intact
+- Improved data persistence and reliability
+
 ## Recent Changes (August 21, 2025)
 
 ### Custom Role System Implementation

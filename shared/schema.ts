@@ -27,6 +27,7 @@ export const botUsers = pgTable("bot_users", {
   lastDaily: text("last_daily"),
   lastBonusClaim: text("last_bonus_claim"),
   lastClanBonusClaim: text("last_clan_bonus_claim"),
+  claimedPromo: boolean("claimed_promo").default(false),
   createdAt: text("created_at").notNull().default(sql`now()`),
 });
 

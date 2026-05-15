@@ -305,7 +305,8 @@ export class MongoStorage implements IStorage {
       referralCode: null,
       referredBy: insertBotUser.referredBy ?? null,
       lastBonusClaim: insertBotUser.lastBonusClaim ?? null,
-      armyHamsters: insertBotUser.armyHamsters ?? "0"
+      armyHamsters: insertBotUser.armyHamsters ?? "0",
+      claimedPromo: insertBotUser.claimedPromo ?? false
     };
     await this.botUsersCol.insertOne(botUser);
     return botUser;

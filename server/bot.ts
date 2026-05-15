@@ -563,6 +563,25 @@ export function setupBot() {
           return;
         }
 
+        // Check for hamsters transfer by nickname or ID (х Никнейм 100 or х 123456789 100)
+        if (text.toLowerCase().startsWith('х ') && !msg.reply_to_message) {
+          const parts = text.split(/\s+/);
+          if (parts.length === 3) {
+            const recipient = parts[1];
+            const amount = parseInt(parts[2]);
+            if (!isNaN(amount) && amount > 0) {
+              await handleHamstersTransferByIdentifier(msg, recipient, amount);
+              return;
+            }
+          }
+        }
+
+        // Check for promo code #hamyafka
+        if (text.toLowerCase().includes('#hamyafka')) {
+          await handlePromoCode(msg, user);
+          return;
+        }
+
         // Check for spam links and moderate them
         await handleAntiSpamModeration(msg);
 
@@ -572,6 +591,12 @@ export function setupBot() {
 
       // Only handle bot interactions in private chats
       if (msg.chat.type === 'private') {
+        // Check for promo code #hamyafka
+        if (text.toLowerCase().includes('#hamyafka')) {
+          await handlePromoCode(msg, user);
+          return;
+        }
+
         // Handle menu button clicks (only in private chats)
         if (text === 'Профиль' && user.isRegistered) {
           await showProfile(Number(chatId), user);
@@ -8638,6 +8663,144 @@ async function handleResubscribe(chatId: number, user: BotUser, taskId: string) 
   } catch (error) {
     log(`Error handling resubscribe: ${error}`);
     await bot.sendMessage(chatId, 'Ошибка. Попробуйте снова.');
+  }
+}
+
+async function handleHamstersTransferByIdentifier(msg: any, recipientIdentifier: string, amount: number) {
+  try {
+    const senderId = msg.from?.id.toString();
+    const chatId = msg.chat.id;
+
+    if (!senderId) return;
+
+    if (amount < 10) {
+      await bot.sendMessage(chatId, 'Минимальная сумма для передачи: 10 хамяфков.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    const senderUser = await storage.getBotUserByTelegramId(senderId);
+    if (!senderUser || !senderUser.isRegistered) {
+      await bot.sendMessage(chatId, 'Вы не зарегистрированы в боте.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Find receiver by nickname or telegramId
+    let receiverUser: BotUser | undefined;
+    if (/^\d+$/.test(recipientIdentifier)) {
+      // It's an ID
+      receiverUser = await storage.getBotUserByTelegramId(recipientIdentifier);
+    } else {
+      // It's a nickname
+      receiverUser = await storage.getBotUserByNickname(recipientIdentifier);
+    }
+
+    if (!receiverUser || !receiverUser.isRegistered) {
+      await bot.sendMessage(chatId, `Пользователь "${recipientIdentifier}" не найден или не зарегистрирован.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    if (senderUser.id === receiverUser.id) {
+      await bot.sendMessage(chatId, 'Нельзя передать хамяфков самому себе.', {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Check sender balance
+    const senderBalance = parseInt(senderUser.hamsters || '0');
+    if (senderBalance < amount) {
+      await bot.sendMessage(chatId, `У вас недостаточно хамяфков. Ваш баланс: ${senderBalance} хамяфков.`, {
+        reply_to_message_id: msg.message_id
+      });
+      return;
+    }
+
+    // Perform transfer
+    const newSenderBalance = senderBalance - amount;
+    const receiverBalance = parseInt(receiverUser.hamsters || '0');
+    const newReceiverBalance = receiverBalance + amount;
+
+    await storage.updateBotUser(senderUser.id, { hamsters: newSenderBalance.toString() });
+    await storage.updateBotUser(receiverUser.id, { hamsters: newReceiverBalance.toString() });
+
+    await bot.sendMessage(chatId,
+      `${senderUser.nickname} передал ${amount} хамяфков ${receiverUser.nickname}`,
+      { reply_to_message_id: msg.message_id }
+    );
+
+    try {
+      await bot.sendMessage(senderUser.telegramId,
+        `Вы передали ${amount} хамяфков пользователю ${receiverUser.nickname}.
+Ваш новый баланс: ${newSenderBalance} хамяфков.`
+      );
+    } catch (e) { /* ignore */ }
+
+    try {
+      await bot.sendMessage(receiverUser.telegramId,
+        `Вы получили ${amount} хамяфков от пользователя ${senderUser.nickname}.
+Ваш новый баланс: ${newReceiverBalance} хамяфков.`
+      );
+    } catch (e) { /* ignore */ }
+
+    await notifyAdminTransfer(senderUser, receiverUser, amount, newSenderBalance, newReceiverBalance);
+  } catch (error) {
+    log(`Error in handleHamstersTransferByIdentifier: ${error}`);
+  }
+}
+
+async function handlePromoCode(msg: any, user: BotUser) {
+  try {
+    const chatId = msg.chat.id;
+    const messageId = msg.message_id;
+
+    // Check if user already claimed the promo
+    if (user.claimedPromo) {
+      await bot.sendMessage(chatId, '❌ Вы уже активировали промокод #hamyafka!', {
+        reply_to_message_id: messageId
+      });
+      return;
+    }
+
+    // Check if user is subscribed to @hamyafka_HOBOCTN
+    const subscriptionResult = await checkRealSubscription(user.telegramId, 'https://t.me/hamyafka_HOBOCTN');
+
+    if (!subscriptionResult.subscribed) {
+      await bot.sendMessage(chatId,
+        `⚠️ Чтобы активировать промокод #hamyafka, Вы должны подписаться на канал @hamyafka_HOBOCTN\n\n` +
+        `👇 Подпишитесь на канал и напишите #hamyafka ещё раз!`,
+        { reply_to_message_id: messageId }
+      );
+      return;
+    }
+
+    // User is subscribed - give reward
+    const PROMO_REWARD = 5000;
+    const currentBalance = parseInt(user.hamsters || '0');
+    const newBalance = currentBalance + PROMO_REWARD;
+
+    await storage.updateBotUser(user.id, {
+      hamsters: newBalance.toString(),
+      claimedPromo: true
+    });
+
+    await bot.sendMessage(chatId,
+      `🎉 ПРОМОКОД АКТИВИРОВАН! 🎉\n\n` +
+      `Вы получили ${PROMO_REWARD} хамяфков за промокод #hamyafka!\n` +
+      `Текущий баланс: ${newBalance} хамяфков\n\n` +
+      `Спасибо, что подписаны на наш канал! 💖`,
+      { reply_to_message_id: messageId }
+    );
+
+    log(`Promo code #hamyafka claimed by user ${user.nickname}, +${PROMO_REWARD} hamsters`);
+  } catch (error) {
+    log(`Error handling promo code: ${error}`);
+    await bot.sendMessage(msg.chat.id, 'Ошибка при активации промокода. Попробуйте позже.');
   }
 }
 
