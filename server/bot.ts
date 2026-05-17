@@ -116,8 +116,8 @@ if (!BOT_TOKEN) {
   throw new Error('TELEGRAM_BOT_TOKEN environment variable is required');
 }
 
-// Create bot instance
-const bot = new TelegramBot(BOT_TOKEN, { polling: true });
+// Create bot instance (webhook mode, no polling)
+const bot = new TelegramBot(BOT_TOKEN);
 
 // Bot message handlers
 export function setupBot() {

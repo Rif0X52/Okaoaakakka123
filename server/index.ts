@@ -1,7 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-import { setupBot } from "./bot";
+import { setupBot, bot } from "./bot";
 import { storage } from "./storage";
 import { join } from "path";
 
@@ -39,6 +39,15 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get("/health", (_req, res) => {
+  res.status(200).json({ status: "ok", message: "Bot is running" });
+});
+
+app.post("/bot-webhook", express.json(), (req, res) => {
+  bot.processUpdate(req.body);
+  res.sendStatus(200);
+});
+
 (async () => {
   // Connect to MongoDB first
   try {
@@ -67,6 +76,18 @@ app.use((req, res, next) => {
   }
 
   setupBot();
+
+  // Set webhook if WEBHOOK_URL is provided
+  const webhookUrl = process.env.WEBHOOK_URL;
+  if (webhookUrl) {
+    const fullWebhookUrl = `${webhookUrl}/bot-webhook`;
+    try {
+      await bot.setWebHook(fullWebhookUrl);
+      log(`Webhook set to: ${fullWebhookUrl}`);
+    } catch (error) {
+      log(`Failed to set webhook: ${error}`);
+    }
+  }
 
   const PORT = 5000;
   server.listen(PORT, "0.0.0.0", () => {
